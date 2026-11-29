@@ -54,7 +54,8 @@ textarea{min-height:120px;font-family:ui-monospace,monospace;font-size:13px}
 .actions>*{flex:1}
 nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:10;background:#fff;border-top:1px solid var(--border);display:flex;padding-bottom:env(safe-area-inset-bottom)}
 nav.tabs button{flex:1;background:none;border:0;color:var(--txt2);border-radius:0;min-height:62px;font-size:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
-nav.tabs button span{font-size:20px}
+nav.tabs button{gap:4px}
+.ico{vertical-align:-.15em;flex:none}
 nav.tabs button[aria-current=page]{color:var(--sage);font-weight:700;box-shadow:inset 0 3px 0 var(--sage)}
 .fab{position:fixed;right:18px;bottom:calc(80px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:50%;font-size:30px;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.2);z-index:11}
 dialog{border:0;border-radius:16px 16px 0 0;width:100%;max-width:640px;margin:auto auto 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
@@ -62,7 +63,7 @@ dialog::backdrop{background:rgba(0,0,0,.35)}
 .err{color:var(--terra);font-size:14px;margin-top:8px;min-height:1em}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(150px + env(safe-area-inset-bottom));background:var(--txt);color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:20;max-width:90%}
 .tx{display:flex;gap:10px;align-items:center;padding:10px 2px;border-top:1px solid var(--bg2);background:none;border-left:0;border-right:0;border-bottom:0;color:inherit;width:100%;text-align:left;border-radius:0;min-height:52px}
-.tx .em{font-size:20px;width:28px;text-align:center}
+.tx .em{width:36px;height:36px;border-radius:50%;background:var(--bg2);color:var(--txt2);display:grid;place-items:center;flex:none}
 .tx .info{flex:1;min-width:0}
 .tx .info b{display:block;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chk{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--bg2);font-size:15px;margin:0;color:var(--txt)}
@@ -78,11 +79,11 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
 <main id="app" tabindex="-1"></main>
 <button class="fab" id="fab" aria-label="Registrar movimiento">+</button>
 <nav class="tabs" aria-label="Secciones">
-  <button data-tab="inicio"><span aria-hidden="true">🏠</span>Inicio</button>
-  <button data-tab="movs"><span aria-hidden="true">📋</span>Movimientos</button>
-  <button data-tab="cuentas"><span aria-hidden="true">🏦</span>Cuentas</button>
-  <button data-tab="plan"><span aria-hidden="true">🎯</span>Plan</button>
-  <button data-tab="mas"><span aria-hidden="true">⚙️</span>Más</button>
+  <button data-tab="inicio"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Inicio</button>
+  <button data-tab="movs"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h.01"/><path d="M3 12h.01"/><path d="M3 19h.01"/><path d="M8 5h13"/><path d="M8 12h13"/><path d="M8 19h13"/></svg>Movimientos</button>
+  <button data-tab="cuentas"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>Cuentas</button>
+  <button data-tab="plan"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>Plan</button>
+  <button data-tab="mas"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>Más</button>
 </nav>
 <dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
 <div id="live" class="sr" aria-live="polite"></div>
@@ -212,6 +213,9 @@ function intentar(fn, errEl) {
 
 // ---------- utilidades de vista ----------
 const $ = (s, el = document) => el.querySelector(s);
+// Iconos de línea Lucide (ISC) https://lucide.dev — los mismos de la v1, en línea y sin CDN.
+const LU = {"house": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>", "wallet": "<path d=\"M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1\"/><path d=\"M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4\"/>", "target": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><circle cx=\"12\" cy=\"12\" r=\"6\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/>", "receipt": "<path d=\"M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z\"/><path d=\"M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8\"/><path d=\"M12 17.5v-11\"/>", "coins": "<circle cx=\"8\" cy=\"8\" r=\"6\"/><path d=\"M18.09 10.37A6 6 0 1 1 10.34 18\"/><path d=\"M7 6h1v4\"/><path d=\"m16.71 13.88.7.71-2.82 2.82\"/>", "shopping-cart": "<circle cx=\"8\" cy=\"21\" r=\"1\"/><circle cx=\"19\" cy=\"21\" r=\"1\"/><path d=\"M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12\"/>", "credit-card": "<rect width=\"20\" height=\"14\" x=\"2\" y=\"5\" rx=\"2\"/><line x1=\"2\" x2=\"22\" y1=\"10\" y2=\"10\"/>", "piggy-bank": "<path d=\"M11 17h3v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-3a3.16 3.16 0 0 0 2-2h1a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1h-1a5 5 0 0 0-2-4V3a4 4 0 0 0-3.2 1.6l-.3.4H11a6 6 0 0 0-6 6v1a5 5 0 0 0 2 4v3a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1z\"/><path d=\"M16 10h.01\"/><path d=\"M2 8v1a2 2 0 0 0 2 2h1\"/>", "banknote": "<rect width=\"20\" height=\"12\" x=\"2\" y=\"6\" rx=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/><path d=\"M6 12h.01M18 12h.01\"/>", "list": "<path d=\"M3 5h.01\"/><path d=\"M3 12h.01\"/><path d=\"M3 19h.01\"/><path d=\"M8 5h13\"/><path d=\"M8 12h13\"/><path d=\"M8 19h13\"/>", "ellipsis": "<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/>", "arrow-left-right": "<path d=\"M8 3 4 7l4 4\"/><path d=\"M4 7h16\"/><path d=\"m16 21 4-4-4-4\"/><path d=\"M20 17H4\"/>", "arrow-down-left": "<path d=\"M17 7 7 17\"/><path d=\"M17 17H7V7\"/>", "undo": "<path d=\"M9 14 4 9l5-5\"/><path d=\"M4 9h10.5a5.5 5.5 0 0 1 0 11H11\"/>", "equal": "<path d=\"M5 9h14\"/><path d=\"M5 15h14\"/>", "flag": "<path d=\"M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z\"/><path d=\"M4 22v-7\"/>"};
+const lu = (n, sz = '1em') => `<svg class="ico" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LU[n]}</svg>`;
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $$ = C.fmt;
 const HOY = () => C.hoy();
@@ -236,7 +240,7 @@ const cat = id => S.cats.find(c => c.id === id);
 const acc = id => C.cuenta(S, id);
 const cuentasActivas = (filtro = () => true) => S.accounts.filter(a => !a.archivada && filtro(a));
 const opcCuentas = (sel, filtro) => cuentasActivas(filtro).map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)} · ${esc(C.ACC_TYPES[a.type])}</option>`).join('');
-const opcCats = sel => Object.entries(C.GRUPOS).map(([g, gn]) => `<optgroup label="${gn}">${S.cats.filter(c => c.grupo === g).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${c.emoji} ${esc(c.name)}</option>`).join('')}</optgroup>`).join('');
+const opcCats = sel => Object.entries(C.GRUPOS).map(([g, gn]) => `<optgroup label="${gn}">${S.cats.filter(c => c.grupo === g).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('');
 const cent = v => { const c = C.toCents(v); if (!(c > 0)) throw new Error('Escribe un monto mayor a 0.'); return c; };
 function toast(m) {
   document.querySelectorAll('.toast').forEach(x => x.remove());
@@ -259,7 +263,7 @@ function render() {
   document.querySelectorAll('nav.tabs button').forEach(b => (b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
   const avisos = C.chequeos(S);
   const salud = $('#salud');
-  salud.textContent = S.accounts.length ? (avisos.length ? `⚠️ ${avisos.length} aviso${avisos.length > 1 ? 's' : ''}` : '✓ Todo cuadra') : '';
+  salud.textContent = S.accounts.length ? (avisos.length ? `${avisos.length} aviso${avisos.length > 1 ? 's' : ''}` : '✓ Todo cuadra') : '';
   salud.className = 'pill ' + (avisos.length ? 'warn' : 'ok') + (S.accounts.length ? '' : ' hide');
   $('#fab').classList.toggle('hide', !S.settings.listo);
   const app = $('#app');
@@ -320,17 +324,17 @@ function vInicio(avisos) {
     <div class="card"><div class="muted">${esActual ? 'Disponible hoy' : 'Cierre'}</div><div class="big ${r.cierre < 0 ? 'neg' : ''}">${$$(r.cierre)}</div><div class="muted">débito + efectivo</div></div>
     <div class="card"><div class="muted">Cierre proyectado</div><div class="big ${rFin.proyeccion < 0 ? 'neg' : 'pos'}">${$$(rFin.proyeccion)}</div><div class="muted">si pagas lo pendiente</div></div>
   </div>
-  ${pagate > 0 ? `<div class="card"><div class="row"><span>💰 <b>Págate primero:</b> aparta ${$$(pagate)} (${S.settings.savPct}%)</span><button class="small" data-a="pagate" data-m="${pagate}">Apartar</button></div></div>` : ''}
+  ${pagate > 0 ? `<div class="card"><div class="row"><span>${lu('piggy-bank')} <b>Págate primero:</b> aparta ${$$(pagate)} (${S.settings.savPct}%)</span><button class="small" data-a="pagate" data-m="${pagate}">Apartar</button></div></div>` : ''}
   <h2>Pendiente ${esteP()}</h2>
   <div class="card">${rFin.pendientes.length ? rFin.pendientes.map(p => `
     <div class="row"><span>${p.fecha < hoy ? '<span class="pill bad">vencido</span> ' : ''}${esc(p.prog.name)}<br><span class="muted">${fFecha(p.fecha)}</span></span>
     <span style="text-align:right"><b class="${p.prog.kind === 'ingreso' ? 'pos' : ''}">${$$(p.monto, { signo: p.prog.kind === 'ingreso' })}</b><br>
-    <button class="small ghost" data-a="registrarProg" data-id="${p.prog.id}" data-f="${p.fecha}">Registrar</button></span></div>`).join('') : '<p class="muted">Nada pendiente. 🎉</p>'}</div>
+    <button class="small ghost" data-a="registrarProg" data-id="${p.prog.id}" data-f="${p.fecha}">Registrar</button></span></div>`).join('') : '<p class="muted">Nada pendiente.</p>'}</div>
   <h2>Topes</h2>
   <div class="card">${barra('hormiga', tp.hormiga)}${barra('salida', tp.salida)}
     <p class="muted" style="margin-top:8px">Incluye compras con tarjeta y a meses.${r.credito ? ` A crédito ${esteP()}: ${$$(r.credito)}.` : ''}</p></div>
   ${tdcs.map(t => { const e = C.estadoTDC(S, t.id, corte); return `
-  <div class="card"><h3>💳 ${esc(t.name)}</h3>
+  <div class="card"><h3>${lu('credit-card')} ${esc(t.name)}</h3>
     <div class="row"><span>Debes hoy</span><b>${$$(e.deudaHoy)}</b></div>
     ${e.limite >= corte || e.paraNoIntereses ? `<div class="row"><span>Pagar antes del ${fCorta(e.limite)} (corte ${fCorta(e.corte)})</span><b class="${e.paraNoIntereses ? 'neg' : 'pos'}">${$$(e.paraNoIntereses)}</b></div>` : ''}
     <div class="row"><span>Entra al corte del ${fCorta(e.proxCorte)} · pagar antes del ${fCorta(e.proxLimite)}</span><b>${$$(e.proxCobro)}</b></div>
@@ -371,11 +375,11 @@ function vMovs() {
 }
 function filaTx(t) {
   const c = cat(t.cat);
-  const em = t.kind === 'gasto' ? c?.emoji ?? '💸' : { ingreso: '💵', transfer: '🔁', reembolso: '↩️', ajuste: '⚖️', apertura: '🏁' }[t.kind];
+  const em = lu(t.kind === 'gasto' ? { esencial: 'receipt', hormiga: 'coins', salida: 'shopping-cart' }[c?.grupo] ?? 'receipt' : { ingreso: 'arrow-down-left', transfer: 'arrow-left-right', reembolso: 'undo', ajuste: 'equal', apertura: 'flag' }[t.kind], 18);
   const titulo = t.note || (t.kind === 'gasto' ? c?.name : t.kind === 'ingreso' ? C.INCOME_TYPES[t.incomeType] : t.kind);
   const ruta = t.hist ? 'historial' : [t.from && acc(t.from)?.name, t.to && acc(t.to)?.name].filter(Boolean).join(' → ');
   const lqFrom = C.LIQUIDAS.includes(acc(t.from)?.type), lqTo = C.LIQUIDAS.includes(acc(t.to)?.type);
-  const signo = t.kind === 'ingreso' || t.kind === 'reembolso' || (lqTo && !lqFrom) ? 'pos' : t.kind === 'transfer' && !lqFrom ? '' : 'neg';
+  const signo = ['apertura', 'ajuste'].includes(t.kind) ? (t.to ? 'pos' : 'neg') : t.kind === 'ingreso' || t.kind === 'reembolso' || (lqTo && !lqFrom) ? 'pos' : t.kind === 'transfer' && !lqFrom ? '' : 'neg';
   return `<button class="tx" data-a="verTx" data-id="${esc(t.id)}"><span class="em" aria-hidden="true">${em}</span>
     <span class="info"><b>${esc(titulo)}</b><span class="muted">${esc(ruta)}${c && t.kind !== 'gasto' ? ' · ' + esc(c.name) : ''}</span></span>
     <span class="${signo}">${signo === 'pos' ? '+' : signo === 'neg' ? '−' : ''}${$$(t.amount)}</span></button>`;
@@ -472,7 +476,7 @@ function vCuentas() {
       const rec = C.cerradoHasta(S, a.id);
       return `<div class="card">
         <div class="row"><h3 style="margin:0">${esc(a.name)} <span class="pill">${esc(C.ACC_TYPES[a.type])}</span></h3><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
-        ${envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><span>📦 ${esc(e.name)}</span><span>${$$(C.saldoCajita(S, e.id))} <button class="small ghost" data-a="cajita" data-id="${e.id}" aria-label="Mover dinero de ${esc(e.name)}">Mover</button></span></div>`).join('') : ''}
+        ${envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><span>${lu('coins')} ${esc(e.name)}</span><span>${$$(C.saldoCajita(S, e.id))} <button class="small ghost" data-a="cajita" data-id="${e.id}" aria-label="Mover dinero de ${esc(e.name)}">Mover</button></span></div>`).join('') : ''}
         ${pend.length ? `<p class="muted" style="margin-top:6px">${pend.length} pago${pend.length > 1 ? 's' : ''} pendiente${pend.length > 1 ? 's' : ''}: ${pend.slice(0, 4).map(p => `${fCorta(p.fecha)} ${$$(p.monto)}`).join(' · ')}</p>` : ''}
         <p class="muted" style="margin-top:6px">${rec ? `Conciliada al ${fCorta(rec)}` : 'Sin conciliar'}</p>
         <div class="actions"><button class="small" data-a="conciliar" data-id="${a.id}">Conciliar</button>
@@ -556,7 +560,7 @@ function vMas() {
     <label for="sa">Cuenta de ahorro para Págate primero</label><select id="sa"><option value="">—</option>${opcCuentas(S.settings.ahorroCuenta, a => ['ahorro', 'inversion'].includes(a.type))}</select>
     <div class="actions"><button data-a="guardarAjustes">Guardar</button></div></div>
   <h2>Categorías</h2>
-  <details class="card"><summary>Grupo de cada categoría</summary>${S.cats.map(c => `<div class="row"><span>${c.emoji} ${esc(c.name)}</span><select data-a="grupoCat" data-id="${c.id}" aria-label="Grupo de ${esc(c.name)}" style="width:auto">${Object.entries(C.GRUPOS).map(([g, n]) => `<option value="${g}" ${g === c.grupo ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`).join('')}
+  <details class="card"><summary>Grupo de cada categoría</summary>${S.cats.map(c => `<div class="row"><span>${esc(c.name)}</span><select data-a="grupoCat" data-id="${c.id}" aria-label="Grupo de ${esc(c.name)}" style="width:auto">${Object.entries(C.GRUPOS).map(([g, n]) => `<option value="${g}" ${g === c.grupo ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`).join('')}
     <div class="actions"><button class="ghost" data-a="nuevaCat">+ Categoría</button></div></details>
   <h2>Sincronización</h2>
   <div class="card"><p class="muted" id="syncInfo" aria-live="polite"></p>
@@ -670,7 +674,7 @@ function formConciliar(a) {
   });
 }
 function formCajita(e) {
-  const d = abrir(`<form id="fj" novalidate><h2 id="dlgTitle" style="margin-top:0">📦 ${esc(e.name)}</h2>
+  const d = abrir(`<form id="fj" novalidate><h2 id="dlgTitle" style="margin-top:0">${esc(e.name)}</h2>
     <p>Tiene ${$$(C.saldoCajita(S, e.id))}. Libre en ${esc(acc(e.accountId).name)}: ${$$(C.saldoLibre(S, e.accountId))}.</p>
     <div class="seg" role="group" aria-label="Dirección"><button type="button" data-dir="in" aria-pressed="true">Apartar</button><button type="button" data-dir="out" aria-pressed="false">Regresar al saldo libre</button></div>
     <label for="jm">Monto</label><input id="jm" inputmode="decimal">

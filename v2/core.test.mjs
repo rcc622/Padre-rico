@@ -339,3 +339,54 @@ test('categoría sugerida por el último gasto con el mismo concepto', () => {
   assert.equal(C.categoriaPorConcepto(S, 'ta'), null);
   assert.equal(C.categoriaPorConcepto(S, 'algo nuevo'), null);
 });
+
+test('programados bimestrales: `cada: 2` salta un mes sí y uno no', () => {
+  const s = { freq: 'mensual', days: [30], cada: 2, start: '2026-12-30' };
+  assert.deepEqual(C.ocurrencias(s, '2026-12-01', '2027-06-30'), ['2026-12-30', '2027-02-28', '2027-04-30', '2027-06-30']);
+  assert.deepEqual(C.ocurrencias({ freq: 'mensual', days: [30], start: '2026-12-30' }, '2026-12-01', '2027-02-28'), ['2026-12-30', '2027-01-30', '2027-02-28']);
+});
+
+test('configV1: propone ingresos, gastos fijos y deudas sin tocar el estado', () => {
+  const b = {
+    inc: { sal: 24500, bf: 11500, bfDate: 30, bfLastDay: false },
+    exp: [
+      { id: 1, name: 'Renta', amt: 4500, cat: 'Hogar / Renta', freq: 'mensual', payDay: 1 },
+      { id: 2, name: 'Colegio', amt: 5000, cat: 'Educación / Escuelas', freq: 'mensual', payDay: 5, endDate: '2026-07-10' },
+      { id: 3, name: 'Súper semanal', amt: 500, cat: 'Súper / Despensa', freq: 'semanal' },
+      { id: 4, name: 'Comidas jueves', amt: 200, cat: 'Entretenimiento', freq: 'semanal', weekDay: 4 },
+      { id: 5, name: 'Luz', amt: 700, cat: 'Servicios (luz, agua, gas)', freq: 'bimestral', payDay: 30, bimMeses: 'par' },
+      { id: 6, name: 'Gas', amt: 500, cat: 'Servicios (luz, agua, gas)', freq: 'bimestral', payDay: 1, bimMeses: 'non' },
+      { id: 7, name: 'Psicóloga', amt: 1600, cat: 'Salud / Medicamentos', freq: 'quincenal', qnaPreset: '1-15' },
+      { id: 8, name: 'Sin día', amt: 1000, cat: 'Otro', freq: 'mensual' },
+    ],
+    debts: [
+      { id: 1, name: 'Zapatos', bal: 1308, pay: 436, freq: 'mensual', nextPay: '2026-12-11' },
+      { id: 2, name: 'Hub', bal: 250, pay: 250, freq: 'quincenal', nextPay: '2026-12-02' },
+      { id: 3, name: 'Pagada', bal: 0, pay: 100, freq: 'mensual', curPay: 1, totalPays: 9 },
+      { id: 4, name: 'Pantalón', bal: 677, pay: 677, freq: 'unico', nextPay: '2027-01-03' },
+    ],
+  };
+  const r = C.configV1(b, '2026-11-29');
+  assert.deepEqual(r.ingresos.map(i => [i.name, i.amount, i.days]), [['Salario', 1225000, [15, 30]], ['Bono mensual', 1150000, [30]]]);
+  const g = Object.fromEntries(r.gastos.map(x => [x.name, x]));
+  assert.deepEqual([g.Renta.amount, g.Renta.days, g.Renta.cat], [450000, [1], 'renta']);
+  assert.equal(g.Colegio, undefined);
+  assert.deepEqual(r.omitidos, [{ name: 'Colegio', motivo: 'ya terminó' }]);
+  assert.deepEqual([g['Súper semanal'].freq, g['Súper semanal'].start], ['semanal', '2026-12-05']); // sábado
+  assert.equal(g['Comidas jueves'].start, '2026-12-03'); // jueves
+  assert.deepEqual([g.Luz.start, g.Luz.cada, g.Luz.amount], ['2026-12-30', 2, 70000]); // mes par
+  assert.equal(g.Gas.start, '2027-01-01'); // mes non
+  assert.deepEqual([g['Psicóloga'].days, g['Psicóloga'].amount], [[1, 15], 160000]);
+  assert.deepEqual([g['Sin día'].amount, g['Sin día'].days, g['Sin día'].repartido], [50000, [15, 30], true]);
+  assert.deepEqual(r.deudas.map(d => [d.name, d.saldo, d.prog.freq, d.prog.start, d.prog.count]),
+    [['Zapatos', 130800, 'mensual', '2026-12-11', 3], ['Hub', 25000, 'unico', '2026-12-02', undefined], ['Pantalón', 67700, 'unico', '2027-01-03', undefined]]);
+  // Cada propuesta es un programado válido para el núcleo.
+  let S = base();
+  const deb = S.accounts[0].id, deu = S.accounts[2].id;
+  for (const p of r.ingresos) S = C.agregarProgramado(S, { ...p, to: deb });
+  for (const { repartido, ...p } of r.gastos) S = C.agregarProgramado(S, { ...p, from: deb });
+  for (const d of r.deudas) S = C.agregarProgramado(S, { ...d.prog, from: deb, to: deu });
+  assert.equal(S.schedules.length, 2 + 7 + 3);
+  assert.deepEqual(C.chequeos(S), C.chequeos(base()));
+  assert.deepEqual(C.configV1({}, '2026-11-29'), { ingresos: [], gastos: [], deudas: [], omitidos: [] });
+});

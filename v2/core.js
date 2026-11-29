@@ -365,7 +365,8 @@ export function ocurrencias(s, desde, hasta) {
       n++;
       if (f >= desde) push(f);
     }
-    if (++m === 13) { m = 1; y++; }
+    // `cada`: cada cuántos meses se repite (2 = bimestral). Sin él, cada mes.
+    for (let i = 0; i < (s.cada ?? 1); i++) if (++m === 13) { m = 1; y++; }
   }
   return out;
 }
@@ -585,4 +586,76 @@ export function validarRespaldo(S) {
     if (e.length) throw new Error(`Movimiento ${t.date}: ${e[0]}`);
   }
   return S;
+}
+
+// ---------- configuración de v1 → propuestas de pagos programados ----------
+// Lee un backup de la v1 (S.inc, S.exp, S.debts) y devuelve QUÉ se podría programar. No toca el estado:
+// la vista muestra la propuesta y el usuario decide qué entra y con qué cuenta.
+const CAT_V1 = {
+  'Hogar / Renta': 'renta', 'Educación / Escuelas': 'escuela', 'Seguro auto': 'seguro', 'Seguro gastos médicos': 'salud',
+  'Súper / Despensa': 'super', 'Gasolina': 'gasolina', 'Servicios (luz, agua, gas)': 'servicios', 'Internet / Telefonía': 'internet',
+  'Entretenimiento': 'suscripciones', 'Salud / Medicamentos': 'salud', 'Transporte': 'viaticos',
+};
+export function configV1(b, hoy, cfg = PERIODO_DEF) {
+  const c = v => Math.round((+v || 0) * 100);
+  const dias2 = cfg?.dias?.length === 2 ? [...cfg.dias] : [15, 30];
+  const dow = f => { const [y, m, d] = parts(f); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+  const sigDia = (dia, desde) => { // primera fecha ≥ desde que cae en ese día del mes
+    let [y, m] = parts(desde);
+    for (;;) { const f = ymd(y, m, Math.min(dia, lastDay(y, m))); if (f >= desde) return f; if (++m === 13) { m = 1; y++; } }
+  };
+  const fechaOk = f => typeof f === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f);
+  const out = { ingresos: [], gastos: [], deudas: [], omitidos: [] };
+  const inc = b?.inc ?? {};
+  if (c(inc.sal) > 0) {
+    out.ingresos.push(cfg?.dias?.length === 1
+      ? { name: 'Salario', kind: 'ingreso', incomeType: 'salario', amount: c(inc.sal), freq: 'mensual', days: [...cfg.dias], start: hoy }
+      : { name: 'Salario', kind: 'ingreso', incomeType: 'salario', amount: Math.round(c(inc.sal) / 2), freq: 'mensual', days: dias2, start: hoy });
+  }
+  if (c(inc.bf) > 0) {
+    const d = inc.bfLastDay ? 31 : Math.min(31, Math.max(1, Math.round(+inc.bfDate) || 30));
+    out.ingresos.push({ name: 'Bono mensual', kind: 'ingreso', incomeType: 'bono', amount: c(inc.bf), freq: 'mensual', days: [d], start: hoy });
+  }
+  for (const e of Array.isArray(b?.exp) ? b.exp : []) {
+    const amt = c(e.amt), f = e.freq || 'mensual', pd = Math.round(+e.payDay) || 0, name = String(e.name ?? '').trim();
+    if (!(amt > 0) || !name) continue;
+    const fin = fechaOk(e.endDate) ? e.endDate : null;
+    if (fin && fin < hoy) { out.omitidos.push({ name, motivo: 'ya terminó' }); continue; }
+    const desde = fechaOk(e.startDate) && e.startDate > hoy ? e.startDate : hoy;
+    const base = { name, kind: 'gasto', cat: CAT_V1[e.cat] ?? 'otro', ...(fin ? { end: fin } : {}) };
+    if (f === 'semanal') {
+      const wd = Math.round(+e.weekDay) || 0, js = wd >= 1 && wd <= 7 ? wd % 7 : 6; // v1: 1=lunes … 7=domingo; sin día = sábado
+      let s = desde; while (dow(s) !== js) s = addDays(s, 1);
+      out.gastos.push({ ...base, amount: amt, freq: 'semanal', start: s });
+    } else if (f === 'quincenal') {
+      const days = { '1-15': [1, 15], '5-20': [5, 20], '15-ult': [15, 31] }[e.qnaPreset] ?? dias2;
+      out.gastos.push({ ...base, amount: amt, freq: 'mensual', days, start: desde });
+    } else if (f === 'bimestral') {
+      if (pd >= 1 && pd <= 31) {
+        const par = (e.bimMeses || 'par') === 'par';
+        let s = sigDia(pd, desde);
+        while ((parts(s)[1] % 2 === 0) !== par) s = sigDia(pd, addDays(s, 1));
+        out.gastos.push({ ...base, amount: amt, freq: 'mensual', days: [pd], cada: 2, start: s });
+      } else out.gastos.push({ ...base, amount: Math.round(amt / 4), freq: 'mensual', days: dias2, start: desde, repartido: true });
+    } else if (f === 'mensual') {
+      if (pd >= 1 && pd <= 31) out.gastos.push({ ...base, amount: amt, freq: 'mensual', days: [pd], start: desde });
+      else out.gastos.push({ ...base, amount: Math.round(amt / 2), freq: 'mensual', days: dias2, start: desde, repartido: true });
+    } else out.omitidos.push({ name, motivo: 'frecuencia no reconocida' });
+  }
+  for (const d of Array.isArray(b?.debts) ? b.debts : []) {
+    const bal = c(d.bal), pay = c(d.pay), name = String(d.name ?? '').trim();
+    if (!name || !(bal > 0)) continue; // el saldo manda: sin saldo, está liquidada
+    if (!(pay > 0)) { out.omitidos.push({ name, motivo: 'no tiene monto de pago' }); continue; }
+    const f = d.freq || 'mensual';
+    const start = fechaOk(d.nextPay) && d.nextPay >= hoy ? d.nextPay : fechaOk(d.firstPay) && d.firstPay > hoy ? d.firstPay : hoy;
+    const dia = parts(start)[2];
+    const prog = { name, kind: 'transfer', amount: Math.min(pay, bal), start, count: Math.ceil(bal / pay) };
+    if (f === 'unico' || prog.count === 1) Object.assign(prog, { freq: 'unico', count: undefined });
+    else if (f === 'semanal') prog.freq = 'semanal';
+    else if (f === 'quincenal') Object.assign(prog, { freq: 'mensual', days: [dia, dia > 15 ? dia - 15 : dia + 15].sort((a, b) => a - b) });
+    else Object.assign(prog, { freq: 'mensual', days: [Math.round(+d.payDay) || dia] });
+    if (prog.count === undefined) delete prog.count;
+    out.deudas.push({ name, saldo: bal, prog });
+  }
+  return out;
 }

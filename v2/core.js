@@ -199,6 +199,12 @@ export function erroresSaldos(S) {
       if (s < 0 && a && !esPasivo(a)) e.push(`${a.name} quedaría en ${fmt(s)} el ${f}.`);
     }
     for (const [id, s] of env) if (s < 0) e.push(`La cajita ${byId(S.envelopes, id)?.name} quedaría en ${fmt(s)} el ${f}.`);
+    // Lo apartado en cajitas no puede ser más que el dinero que de verdad hay en la cuenta.
+    const apartado = new Map();
+    for (const [id, s] of env) { const c = byId(S.envelopes, id)?.accountId; apartado.set(c, (apartado.get(c) ?? 0) + s); }
+    for (const [c, s] of apartado) {
+      if (s > (acc.get(c) ?? 0)) e.push(`${cuenta(S, c)?.name} tiene ${fmt(acc.get(c) ?? 0)} y sus cajitas sumarían ${fmt(s)} el ${f}. Usa dinero de una cajita o regresa parte al saldo libre.`);
+    }
     if (e.length) break;
   }
   return e;
@@ -423,7 +429,7 @@ export function reporteQuincena(S, q, corte = q.end) {
     }
     if (sale) {
       const k = t.kind === 'gasto' ? 'Gastos'
-        : t.kind === 'transfer' ? ({ ahorro: 'Ahorro apartado', inversion: 'Inversión', deuda: 'Pago de deudas', tdc: 'Pago de tarjeta', porCobrar: 'Préstamos que diste' }[tipoDe(t.to)])
+        : t.kind === 'transfer' ? ({ ahorro: 'Ahorro apartado', inversion: 'Inversión', deuda: 'Pago de deudas', tdc: `Pago de tarjeta · ${cuenta(S, t.to)?.name}`, porCobrar: 'Préstamos que diste' }[tipoDe(t.to)])
           : 'Ajuste de conciliación';
       suma(k, 'sale', t.amount);
     }

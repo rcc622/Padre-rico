@@ -333,6 +333,8 @@ function vInicio(avisos) {
   <h2>Topes</h2>
   <div class="card">${barra('hormiga', tp.hormiga)}${barra('salida', tp.salida)}
     <p class="muted" style="margin-top:8px">Incluye compras con tarjeta y a meses.${r.credito ? ` A crédito ${esteP()}: ${$$(r.credito)}.` : ''}</p></div>
+  ${tdcs.length > 1 ? `<h2>Tarjetas</h2><div class="card"><div class="row"><span>Debes en ${tdcs.length} tarjetas</span><b class="mid">${$$(tdcs.reduce((s, t) => s + C.estadoTDC(S, t.id, corte).deudaHoy, 0))}</b></div>
+    <div class="row"><span>Por pagar para no generar intereses</span><b>${$$(tdcs.reduce((s, t) => s + C.estadoTDC(S, t.id, corte).paraNoIntereses, 0))}</b></div></div>` : ''}
   ${tdcs.map(t => { const e = C.estadoTDC(S, t.id, corte); return `
   <div class="card"><h3>${lu('credit-card')} ${esc(t.name)}</h3>
     <div class="row"><span>Debes hoy</span><b>${$$(e.deudaHoy)}</b></div>

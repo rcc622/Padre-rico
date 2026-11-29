@@ -239,3 +239,45 @@ test('MSI con tarjeta: solo la cuota entra a cada corte', () => {
   assert.equal(e.proxCorte, '2027-01-30');
   assert.equal(e.proxLimite, '2027-02-10');
 });
+
+test('cajita con dinero: no es gasto ni ingreso, y no puede apartar más de lo que hay', () => {
+  let S = base();
+  const deb = id(S, 'Débito');
+  S = C.agregarCajita(S, { name: 'Renta', accountId: deb });
+  const cj = S.envelopes[0].id;
+  S = C.agregar(S, { kind: 'transfer', from: deb, to: deb, envTo: cj, amount: 450000, date: '2026-11-30' });
+  const r = C.reporteQuincena(S, C.periodo('2026-11-30'));
+  assert.deepEqual([r.entradas, r.salidas, r.cierre, r.cuadra], [0, 0, 500000, true]);
+  assert.equal(C.saldoLibre(S, deb), 50000);
+  assert.throws(() => C.agregar(S, { kind: 'transfer', from: deb, to: deb, envTo: cj, amount: 100000, date: '2026-12-01' }), /cajitas sumarían/);
+  // Gastar del saldo libre más de lo libre también se rechaza: ese dinero ya está apartado.
+  assert.throws(() => C.agregar(S, { kind: 'gasto', from: deb, amount: 60000, cat: 'super', date: '2026-12-01' }), /cajitas sumarían/);
+  // Pagar la renta desde la cajita sí es un gasto, una sola vez.
+  S = C.agregar(S, { kind: 'gasto', from: deb, envFrom: cj, amount: 450000, cat: 'renta', date: '2026-12-15' });
+  const r2 = C.reporteQuincena(S, C.periodo('2026-12-15'));
+  assert.deepEqual([r2.salidas, r2.cierre, C.saldoCajita(S, cj)], [450000, 50000, 0]);
+});
+
+test('varias tarjetas: cada una con su corte, su pago y su renglón', () => {
+  let S = base();
+  const deb = id(S, 'Débito'), visa = id(S, 'Visa');
+  S = C.agregarCuenta(S, { name: 'Oro', type: 'tdc', saldoInicial: 100000, fecha: '2026-11-30', limit: 2000000, corteDay: 12, dueDay: 2 });
+  const oro = id(S, 'Oro');
+  S = C.agregar(S, { kind: 'gasto', from: oro, amount: 50000, cat: 'super', date: '2026-12-05' });
+  S = C.agregar(S, { kind: 'gasto', from: visa, amount: 20000, cat: 'gasolina', date: '2026-12-05' });
+  S = C.agregar(S, { kind: 'transfer', from: deb, to: oro, amount: 100000, date: '2026-12-06' });
+  S = C.agregar(S, { kind: 'transfer', from: deb, to: visa, amount: 200000, date: '2026-12-07' });
+  const eo = C.estadoTDC(S, oro, '2026-12-13'), ev = C.estadoTDC(S, visa, '2026-12-13');
+  assert.deepEqual([eo.corte, eo.limite, eo.alCorte, eo.deudaHoy], ['2026-12-12', '2027-01-02', 50000, 50000]);
+  assert.deepEqual([ev.corte, ev.limite, ev.paraNoIntereses, ev.deudaHoy], ['2026-11-30', '2026-12-10', 582700, 602700]);
+  const r = C.reporteQuincena(S, C.periodo('2026-12-05'));
+  assert.equal(r.lineas['Pago de tarjeta · Oro'].sale, 100000);
+  assert.equal(r.lineas['Pago de tarjeta · Visa'].sale, 200000);
+  assert.equal(r.credito, 70000);
+  assert.ok(r.cuadra);
+  // Pagar una tarjeta con otra (disposición) no toca el efectivo y no cambia lo que debes en total.
+  const antes = C.patrimonio(S);
+  S = C.agregar(S, { kind: 'transfer', from: oro, to: visa, amount: 30000, date: '2026-12-08' });
+  assert.equal(C.patrimonio(S), antes);
+  assert.equal(C.reporteQuincena(S, C.periodo('2026-12-05')).cierre, r.cierre);
+});

@@ -29,7 +29,7 @@ El usuario ha invertido mucho en cuadrar estos cálculos. Un error que descuadre
 
 ## v2 (carpeta `/v2`) — reglas distintas
 
-- Núcleo en `v2/core.js` (funciones puras, sin DOM). UI en `v2/index.html`. Pruebas: `node --test v2/`.
+- Núcleo en `v2/core.js` (funciones puras, sin DOM). UI en `v2/index.html`. Pruebas: `node --test v2/core.test.mjs`.
 - Fuente única de verdad: `S.txs`. **Nunca guardar saldos, arrastres ni contadores de cuotas**: se calculan.
 - Montos en centavos enteros. Fechas `YYYY-MM-DD` sin zona horaria. Quincena: `quincena(fecha)`.
 - Todo cambio pasa por `agregar/editar/borrar` (validan forma, cierre por conciliación y saldos no negativos).

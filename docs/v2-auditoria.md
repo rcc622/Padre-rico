@@ -36,7 +36,7 @@ El motor de v1 es consistente consigo mismo: Inicio (`calcCycleBalance`) y el Es
 10. **Ingreso recurrente** solo cuenta salario, bono fijo y horas extra.
 11. **Historial v1** se importa como `hist: true`: sirve para análisis de hábitos, no toca saldos.
 
-Pruebas: `node --test v2/` (15 casos, incluye 500 movimientos aleatorios donde cada quincena debe cuadrar y arrancar donde cerró la anterior).
+Pruebas: `node --test v2/core.test.mjs` (15 casos, incluye 500 movimientos aleatorios donde cada quincena debe cuadrar y arrancar donde cerró la anterior).
 
 ## Fases
 

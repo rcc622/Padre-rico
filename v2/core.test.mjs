@@ -1,4 +1,4 @@
-// Correr con: node --test v2/
+// Correr con: node --test v2/core.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from './core.js';

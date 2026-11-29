@@ -652,9 +652,7 @@ function vMas() {
   const t = S.settings.topes;
   return `<h2>Pagos programados</h2>
   <div class="card">${S.schedules.length ? `<div class="list">` + S.schedules.map(s => `<button class="item" data-a="editarProg" data-id="${s.id}"><span class="info"><b><span class="sr">Editar </span>${esc(s.name)}</b><span class="muted">${descProg(s)}${s.pausado ? ' · pausado' : ''}</span></span>
-    <span class="amt ${s.kind === 'ingreso' ? 'pos' : ''}">${$$(s.amount)}</span>${lu('chevron-right', 18)}</button>`).join('') + `</div>` : `<p class="muted">Renta, escuela, servicios, salario, bono… todo lo que se repite.</p>
-    <label class="btn wide" style="margin:12px 0 0">Traer mi configuración de la v1<input type="file" accept="application/json" data-a="importarV1" class="sr"></label>
-    <p class="muted" style="margin-top:8px">Sube tu backup de la versión anterior y elige qué ingresos, gastos fijos y deudas programar. Ningún saldo cambia.</p>`}
+    <span class="amt ${s.kind === 'ingreso' ? 'pos' : ''}">${$$(s.amount)}</span>${lu('chevron-right', 18)}</button>`).join('') + `</div>` : '<p class="muted">Renta, escuela, servicios, salario, bono… todo lo que se repite.</p>'}
     <button class="ghost wide" data-a="nuevoProg" style="margin-top:10px">${lu('plus')} Agregar pago programado</button></div>
   <h2>Periodo, topes y ahorro</h2>
   <div class="card">${campoPeriodo()}<p class="muted" style="margin-top:10px">Topes por ${nomP()}. <b>Hormiga</b>: gastos chicos del día a día (tienda, café, antojos). <b>Salidas</b>: paseos, restaurantes y compras de impulso.</p><div class="grid2"><div><label for="th">Hormiga</label><input id="th" inputmode="decimal" value="${t.hormiga / 100}"></div><div><label for="ts">Salidas</label><input id="ts" inputmode="decimal" value="${t.salida / 100}"></div></div>
@@ -674,7 +672,7 @@ function vMas() {
   <h2>Respaldo</h2>
   <div class="card"><p class="muted">Descárgalo de vez en cuando, aunque tengas la nube.</p>
     <div class="actions"><button data-a="exportar">Descargar respaldo</button><label class="btn ghost" style="margin:0">Restaurar<input type="file" accept="application/json" data-a="importar" class="sr"></label></div></div>
-  <details class="card" style="margin-top:12px"><summary>Traer datos de Padre Rico v1</summary><p class="muted">Sube un backup de la versión anterior. Eliges qué ingresos, gastos fijos y deudas quieres como pagos programados y, si quieres, tu bitácora diaria como <b>historial</b> de consulta. Nada entra sin que lo marques y no cambia ningún saldo.</p>
+  <details class="card" style="margin-top:12px"><summary>Avanzado: bitácora de Padre Rico v1</summary><p class="muted">Sube un backup de la versión anterior para traer tu bitácora diaria como <b>historial</b> de consulta. No cambia saldos ni topes, y la puedes borrar después.</p>
     <label class="btn ghost wide" style="margin:10px 0 0">Elegir backup v1<input type="file" accept="application/json" data-a="importarV1" class="sr" aria-label="Elegir backup v1"></label>
     ${S.txs.some(t => t.hist) ? `<button class="danger wide" data-a="borrarHist" style="margin-top:8px">Borrar historial importado (${S.txs.filter(t => t.hist).length})</button>` : ''}</details>`;
 }
@@ -878,53 +876,6 @@ function importarV1(b) {
   return { N: { ...S, cats, txs: [...S.txs, ...nuevos] }, n: nuevos.length };
 }
 
-// Configuración de v1 → pagos programados. Solo propone: el usuario marca qué entra y con qué cuentas.
-function formConfigV1(cfg, hist = { N: S, n: 0 }) {
-  const propias = cuentasActivas(a => !C.esPasivo(a) && a.type !== 'porCobrar');
-  if (!propias.length && cfg.ingresos.length + cfg.gastos.length + cfg.deudas.length) return toast('Primero agrega tu cuenta de nómina en Cuentas.');
-  const ya = new Set(S.schedules.map(s => s.name.trim().toLowerCase()));
-  const pasivos = cuentasActivas(a => C.esPasivo(a));
-  const norm = t => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  const parecida = n => pasivos.find(a => { const x = norm(a.name), y = norm(n); return x.includes(y) || y.includes(x) || y.split(/\s+/).some(w => w.length > 3 && x.includes(w)); });
-  const dup = p => ya.has(p.name.trim().toLowerCase());
-  const fila = (p, k, i) => `<label class="chk"><input type="checkbox" data-k="${k}" data-i="${i}" ${dup(p) ? '' : 'checked'}><span><b>${esc(p.name)}</b> · ${$$(p.amount)}<br><span class="muted">${descProg(p)}${p.repartido ? ' · sin día fijo en la v1: repartido en tus días de pago' : ''}${dup(p) ? ' · ya tienes uno con este nombre' : ''}</span></span></label>`;
-  const selCta = (id, lbl) => `<label for="${id}">${lbl}</label><select id="${id}">${propias.map(a => `<option value="${a.id}">${esc(a.name)} · ${esc(C.ACC_TYPES[a.type])}</option>`).join('')}</select>`;
-  const d = abrir(`<form id="fv1" novalidate><h2 id="dlgTitle">Tu configuración de la v1</h2>
-    <p class="muted">Marca lo que quieres como pago programado. Esto no cambia ningún saldo: cada pago aparecerá en Inicio como pendiente y tú lo registras cuando pase.</p>
-    ${cfg.ingresos.length ? `<h3 style="margin-top:18px">Ingresos</h3>${selCta('vto', 'Entran a')}${cfg.ingresos.map((p, i) => fila(p, 'ingresos', i)).join('')}` : ''}
-    ${cfg.gastos.length ? `<h3 style="margin-top:18px">Gastos fijos (${cfg.gastos.length})</h3>` : ''}
-    ${cfg.gastos.length || cfg.deudas.length ? selCta('vfr', 'Los gastos y pagos de deudas salen de') + `<p class="muted" style="margin-top:6px">Si alguno lo pagas con tarjeta, después lo cambias tocándolo en Más.</p>` : ''}
-    ${cfg.gastos.map((p, i) => fila(p, 'gastos', i)).join('')}
-    ${cfg.deudas.length ? `<h3 style="margin-top:18px">Deudas (${cfg.deudas.length})</h3><p class="muted">Liga cada deuda a la cuenta donde ya está su saldo. "Crear cuenta nueva" suma esa deuda a lo que debes: no la uses si ese saldo ya está dentro de otra cuenta, como tu tarjeta.</p>
-      ${cfg.deudas.map((x, i) => `<label for="vd${i}" style="color:var(--txt);font-size:16px;font-weight:400"><b>${esc(x.name)}</b> · debes ${$$(x.saldo)}<br><span class="muted">${$$(x.prog.amount)} · ${descProg(x.prog)}${dup(x.prog) ? ' · ya tienes uno con este nombre' : ''}</span></label>
-        <select id="vd${i}"><option value="">No traer</option>${pasivos.map(a => `<option value="${a.id}" ${!dup(x.prog) && parecida(x.name)?.id === a.id ? 'selected' : ''}>Pagar a ${esc(a.name)} (${$$(C.saldo(S, a.id))})</option>`).join('')}<option value="_new">Crear cuenta nueva de deuda</option></select>`).join('')}` : ''}
-    ${hist.n ? `<h3 style="margin-top:18px">Bitácora diaria</h3><label class="chk"><input type="checkbox" id="vhist"><span><b>Traer también ${hist.n} gastos de mi bitácora</b><br><span class="muted">Entran tal como están en la v1, solo como historial de consulta: no cambian saldos ni topes. Si hay registros mal capturados, déjalo sin marcar.</span></span></label>` : ''}
-    <p class="muted" style="margin-top:14px">Nada más se copia de la v1: ni saldos, ni pagos aplicados, ni deudas liquidadas, ni metas.</p>
-    ${cfg.omitidos.length ? `<p class="muted" style="margin-top:14px">No se traen: ${cfg.omitidos.map(o => `${esc(o.name)} (${esc(o.motivo)})`).join(', ')}.</p>` : ''}
-    <p class="err" id="err" role="alert"></p>
-    <div class="actions"><button type="button" class="ghost" data-cerrar>Ahora no</button><button type="submit">Traer lo marcado</button></div></form>`);
-  $('#fv1', d).addEventListener('submit', ev => {
-    ev.preventDefault();
-    intentar(() => {
-      const to = $('#vto', d)?.value, fr = $('#vfr', d)?.value;
-      const conHist = !!$('#vhist', d)?.checked;
-      let N = conHist ? hist.N : S, n = 0;
-      d.querySelectorAll('input[data-k]:checked').forEach(el => {
-        const { repartido, ...p } = cfg[el.dataset.k][el.dataset.i];
-        N = C.agregarProgramado(N, p.kind === 'ingreso' ? { ...p, to } : { ...p, from: fr }); n++;
-      });
-      cfg.deudas.forEach((x, i) => {
-        let dest = $('#vd' + i, d).value;
-        if (!dest) return;
-        if (dest === '_new') { N = C.agregarCuenta(N, { name: x.name, type: 'deuda', saldoInicial: x.saldo, fecha: HOY() }); dest = N.accounts.at(-1).id; }
-        N = C.agregarProgramado(N, { ...x.prog, from: fr, to: dest }); n++;
-      });
-      if (!n && !conHist) throw new Error('No marcaste nada para traer.');
-      set(N, [n ? `${n} pago${n > 1 ? 's' : ''} programado${n > 1 ? 's' : ''}` : '', conHist ? `${hist.n} gastos de historial` : ''].filter(Boolean).join(' · ')); d.close();
-    }, $('#err', d));
-  });
-}
-
 // ---------- acciones ----------
 const ACC = {
   entrar: async () => {
@@ -1010,9 +961,9 @@ const ACC = {
     const f = el.files[0]; if (!f) return;
     try {
       const b = JSON.parse(await f.text());
-      const hist = importarV1(b), cfg = C.configV1(b, HOY(), cfgP());
-      if (!hist.n && !(cfg.ingresos.length + cfg.gastos.length + cfg.deudas.length)) return toast('Ese backup no tiene nada nuevo que traer.');
-      formConfigV1(cfg, hist);
+      const { N, n } = importarV1(b);
+      if (!n) return toast('Ese backup no tiene gastos nuevos que traer.');
+      if (confirm(`¿Traer ${n} gastos de tu bitácora de la v1 como historial? Entran tal como están; puedes borrarlos después.`)) set(N, `${n} gastos importados como historial`);
     } catch (e) { toast(e.message); }
     el.value = '';
   },

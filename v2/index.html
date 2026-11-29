@@ -48,6 +48,8 @@ p{text-wrap:pretty}
 .pos{color:var(--sage)}.neg{color:var(--terra)}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .pill{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;line-height:1.5;padding:2px 9px;border-radius:99px;background:var(--bg2);color:var(--txt2);white-space:nowrap}
+button.pill{min-height:36px;padding:2px 12px;border:0;font-size:13px}
+button.pill:active{transform:scale(.96)}
 .pill.ok{background:var(--sage-l);color:var(--sage)}.pill.bad{background:var(--terra-l);color:var(--terra)}.pill.warn{background:var(--amber-l);color:var(--amber)}
 .alert{display:flex;gap:10px;align-items:flex-start;border:1px solid #E3BDB3;background:var(--terra-l);color:#5E2419;padding:12px 14px;border-radius:var(--r-s);margin-bottom:10px;font-size:14px}
 .alert.warn{border-color:#E2CDA6;background:var(--amber-l);color:#553812}
@@ -164,7 +166,7 @@ details[open] summary::after{transform:rotate(225deg);margin-top:4px}
 </style>
 </head>
 <body>
-<header class="top"><h1>PADRE RICO</h1><span id="salud" class="pill"></span></header>
+<header class="top"><h1>PADRE RICO</h1><button id="salud" class="pill" type="button" aria-haspopup="dialog"></button></header>
 <main id="app" tabindex="-1"></main>
 <button class="fab" id="fab" aria-label="Registrar movimiento"><svg class="ico" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
 <nav class="tabs" aria-label="Secciones">
@@ -351,6 +353,21 @@ let tab = localStorage.getItem('pr2_tab') || 'inicio';
 let qSel = C.periodo(HOY(), cfgP());
 document.querySelectorAll('nav.tabs button').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; localStorage.setItem('pr2_tab', tab); render(); $('#app').focus(); }));
 $('#fab').addEventListener('click', () => formMov());
+$('#salud').addEventListener('click', () => verAvisos());
+// Qué significa cada aviso de los chequeos y cómo se arregla.
+const AYUDA_AVISO = [
+  [/quedaría en/, 'Una cuenta de débito, efectivo o una cajita no puede quedar en negativo. Casi siempre falta registrar un ingreso o depósito anterior a esa fecha, o un gasto se cargó a la cuenta equivocada. Revisa en Movimientos lo de esa cuenta alrededor de esa fecha. Si el saldo de tu banco es otro, usa Conciliar en Cuentas.'],
+  [/ya no existe/, 'Ese movimiento quedó ligado a una cuenta que se eliminó. Búscalo en Movimientos por su fecha y cámbiale la cuenta, o bórralo.'],
+  [/dos veces/, 'El mismo pago programado se registró dos veces. Búscalo en Movimientos por su nombre y borra el duplicado.'],
+  [/de tu límite/, 'No es un error: es una alerta de que la tarjeta está casi al tope. Desaparece cuando pagues la tarjeta y el uso baje de 90%.'],
+];
+function verAvisos() {
+  const avisos = C.chequeos(S);
+  abrir(`<h2 id="dlgTitle">${avisos.length ? `${avisos.length} aviso${avisos.length > 1 ? 's' : ''}` : 'Todo cuadra'}</h2>
+    ${avisos.length ? avisos.map(a => `<div class="alert warn" style="display:block;margin-top:12px"><b>${esc(a)}</b><p style="margin-top:6px">${AYUDA_AVISO.find(([re]) => re.test(a))?.[1] ?? 'Revisa tus movimientos recientes; si no encuentras el origen, concilia la cuenta con tu banco.'}</p></div>`).join('')
+      : `<p>La app revisa tus datos cada vez que cambian y no encontró problemas: ninguna cuenta de débito o cajita queda en negativo, no hay pagos programados duplicados ni movimientos ligados a cuentas eliminadas.</p>`}
+    <div class="actions"><button type="button" data-cerrar>Entendido</button></div>`);
+}
 
 function render() {
   document.querySelectorAll('nav.tabs button').forEach(b => (b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));

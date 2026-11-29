@@ -283,6 +283,7 @@ function pintaSync() {
   el.textContent = !ses ? 'Sin conectar: tus datos solo viven en este dispositivo.'
     : syncMsg || (sync.pendiente ? 'Cambios por subir…' : `Conectado como ${ses.email}. Última sincronización: ${sync.ultima ? new Date(sync.ultima).toLocaleString('es-MX') : '—'}`);
 }
+const HASH0 = location.hash;
 (function leerEnlace() {
   if (!location.hash) return;
   const p = new URLSearchParams(location.hash.slice(1));
@@ -567,18 +568,20 @@ function formMov(tx = null, pre = {}) {
 function vCuentas() {
   const grupos = [['Disponible', C.LIQUIDAS], ['Ahorro e inversión', ['ahorro', 'inversion']], ['Te deben', ['porCobrar']], ['Tarjetas y deudas', C.PASIVOS]];
   const pat = C.patrimonio(S);
+  const pendTodos = C.pendientes(S, '1900-01-01', C.addDays(HOY(), 400));
   return `<div class="card"><div class="muted">Patrimonio</div><div class="big ${pat < 0 ? 'neg' : 'pos'}" style="margin:2px 0 4px">${$$(pat)}</div><div class="muted">todo lo que tienes − todo lo que debes</div></div>
   ${grupos.map(([n, tipos]) => {
     const cs = cuentasActivas(a => tipos.includes(a.type));
     if (!cs.length) return '';
     return `<h2>${n}</h2>${cs.map(a => {
       const s = C.saldo(S, a.id), envs = S.envelopes.filter(e => e.accountId === a.id && !e.archivada);
-      const pend = C.pendientes(S, '1900-01-01', C.addDays(HOY(), 60)).filter(p => p.prog.to === a.id);
+      // Un renglón por cada compra o pago programado hacia esta cuenta: qué es, cuánto falta y cuándo toca.
+      const progs = Object.values(pendTodos.filter(p => p.prog.to === a.id).reduce((m, p) => ((m[p.prog.id] ??= { s: p.prog, ps: [] }).ps.push(p), m), {}));
       const rec = C.cerradoHasta(S, a.id);
       return `<div class="card">
         <div class="row"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(C.ACC_TYPES[a.type])} · ${rec ? `conciliada al ${fCorta(rec)}` : 'sin conciliar'}</span></div><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
         ${envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><span>${lu('coins')} ${esc(e.name)}${e.meta ? `<br><span class="muted">meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}</span>` : ''}</span><span class="end"><span class="amt">${$$(C.saldoCajita(S, e.id))}</span><button class="small ghost" data-a="cajita" data-id="${e.id}" aria-label="Mover dinero de ${esc(e.name)}">Mover</button></span></div>`).join('') : ''}
-        ${pend.length ? `<p class="muted" style="margin-top:6px">${lu('calendar')} ${pend.length} pago${pend.length > 1 ? 's' : ''} en los próximos 60 días: ${pend.slice(0, 4).map(p => `${fCorta(p.fecha)} ${$$(p.monto)}`).join(' · ')}${pend.length > 4 ? '…' : ''}</p>` : ''}
+        ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length; return `<div class="row"><span>${lu('calendar')} ${esc(g.name.split(' · ').pop())}<br><span class="muted">${fin ? (n > 1 ? `faltan ${n} pagos de ${$$(g.amount)}` : g.freq === 'unico' ? 'pago único' : 'falta 1 pago') : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}</span></span><span class="amt">${$$(fin ? g.amount * n : g.amount)}</span></div>`; }).join('')}
         <div class="actions" style="margin-top:10px"><button class="small ghost" data-a="conciliar" data-id="${a.id}" aria-label="Conciliar ${esc(a.name)}">Conciliar</button>
         ${C.esPasivo(a) ? '' : `<button class="small ghost" data-a="nuevaCajita" data-id="${a.id}" aria-label="Nueva cajita en ${esc(a.name)}">${lu('plus')} Cajita</button>`}
         <button class="small ghost" data-a="editarCuenta" data-id="${a.id}" aria-label="Editar ${esc(a.name)}">Editar</button></div></div>`;
@@ -969,7 +972,28 @@ const ACC = {
   },
 };
 
+// Carga única por enlace: #cargar=<base64url de una lista de programados>. Las cuentas van por nombre
+// y se resuelven aquí; los que ya existen (mismo nombre) se saltan. Nada se guarda sin confirmar.
+function cargaPorEnlace() {
+  const m = HASH0.match(/^#cargar=([\w-]+)$/);
+  if (!m) return;
+  intentar(() => {
+    const bin = atob(m[1].replace(/-/g, '+').replace(/_/g, '/'));
+    const lista = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+    const idDe = n => { const r = cuentasActivas(a => a.name.trim().toLowerCase() === String(n).toLowerCase()); if (r.length !== 1) throw new Error(`No pude cargar: necesito exactamente una cuenta llamada "${n}".`); return r[0].id; };
+    const ya = new Set(S.schedules.map(x => x.name.trim().toLowerCase()));
+    let N = S, n = 0;
+    for (const x of lista) {
+      if (ya.has(String(x.name).trim().toLowerCase())) continue;
+      N = C.agregarProgramado(N, { ...x, ...(x.from ? { from: idDe(x.from) } : {}), ...(x.to ? { to: idDe(x.to) } : {}) }); n++;
+    }
+    if (!n) return toast('Esos pagos programados ya estaban cargados.');
+    if (confirm(`¿Agregar ${n} pagos programados a Padre Rico? No cambia ningún saldo ni movimiento.`)) { tab = 'mas'; set(N, `${n} pagos programados agregados`); }
+  });
+}
+
 render();
+cargaPorEnlace();
 sincronizar();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {});
 </script>

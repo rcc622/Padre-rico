@@ -433,6 +433,7 @@ function vInicio(avisos) {
   <div class="card">
     <div class="row"><span>Saldo al iniciar</span><b>${$$(r.inicio)}</b></div>
     ${lineas.map(([k, l]) => `<div class="row"><span>${esc(k)}</span><span>${l.entra ? `<span class="pos">${$$(l.entra, { signo: true })}</span>` : ''} ${l.sale ? `<span class="neg">−${$$(l.sale)}</span>` : ''}</span></div>`).join('')}
+    ${r.adelantado ? `<div class="row"><span>Adelantado del siguiente periodo<br><span class="muted">ya está en tu saldo, pero cuenta en ${nomP() === 'quincena' ? 'la siguiente quincena' : 'el siguiente periodo'}</span></span><span class="${r.adelantado > 0 ? 'pos' : 'neg'}">${$$(r.adelantado, { signo: true })}</span></div>` : ''}
     <div class="row"><span><b>Saldo ${esActual ? 'hoy' : 'final'}</b></span><b>${$$(r.cierre)}</b></div>
     <p style="margin-top:8px"><span class="pill ${r.cuadra ? 'ok' : 'bad'}">${r.cuadra ? lu('check') + ' inicio + entradas − salidas = saldo' : lu('alert') + ' no cuadra'}</span></p>
   </div>
@@ -441,7 +442,7 @@ function vInicio(avisos) {
 function sugerenciaAhorro(q) {
   // ponytail: % sobre salario + bono cobrados en la quincena, menos lo ya apartado a ahorro/inversión.
   const fin = HOY() < q.end ? HOY() : q.end;
-  const enQ = t => !t.hist && t.date >= q.start && t.date <= fin;
+  const enQ = t => C.enPeriodo(t, q, fin) === 'si';
   const base = S.txs.filter(t => enQ(t) && t.kind === 'ingreso' && ['salario', 'bono'].includes(t.incomeType)).reduce((s, t) => s + t.amount, 0);
   const apartado = S.txs.filter(t => enQ(t) && t.kind === 'transfer' && ['ahorro', 'inversion'].includes(acc(t.to)?.type) && C.LIQUIDAS.includes(acc(t.from)?.type)).reduce((s, t) => s + t.amount, 0);
   return Math.max(0, Math.round(base * S.settings.savPct / 100) - apartado);
@@ -617,7 +618,7 @@ function resumenIA() {
   const periodos = [];
   for (let q = C.periodo(hoy, cfg), i = 0; i < 4 && q.end >= (S.settings.inicio ?? ''); q = C.periodoAnt(q, cfg), i++) {
     const r = C.reporteQuincena(S, q, hoy < q.end ? hoy : q.end);
-    periodos.push({ inicio: q.start, fin: q.end, saldoInicial: p(r.inicio), entradas: p(r.entradas), salidas: p(r.salidas), saldoFinal: p(r.cierre), gastoEsencial: p(r.porGrupo.esencial), gastoHormiga: p(r.porGrupo.hormiga), gastoSalidas: p(r.porGrupo.salida), compradoACredito: p(r.credito), detalle: Object.fromEntries(Object.entries(r.lineas).map(([k, l]) => [k, p(l.entra - l.sale)])) });
+    periodos.push({ inicio: q.start, fin: q.end, saldoInicial: p(r.inicio), entradas: p(r.entradas), salidas: p(r.salidas), saldoFinal: p(r.cierre), ...(r.adelantado ? { adelantadoDelSiguientePeriodo: p(r.adelantado) } : {}), gastoEsencial: p(r.porGrupo.esencial), gastoHormiga: p(r.porGrupo.hormiga), gastoSalidas: p(r.porGrupo.salida), compradoACredito: p(r.credito), detalle: Object.fromEntries(Object.entries(r.lineas).map(([k, l]) => [k, p(l.entra - l.sale)])) });
   }
   const desde = C.addDays(hoy, -90), porCat = {};
   for (const t of S.txs) if (t.kind === 'gasto' && t.date >= desde) porCat[cat(t.cat)?.name ?? 'Otro'] = (porCat[cat(t.cat)?.name ?? 'Otro'] ?? 0) + t.amount;
@@ -955,7 +956,7 @@ const ACC = {
   cajita: ({ id }) => formCajita(S.envelopes.find(e => e.id === id)),
   registrarProg: ({ id, f }) => {
     const s = S.schedules.find(x => x.id === id);
-    formMov(null, { kind: s.kind, amount: C.montoSugerido(S, s), date: f <= HOY() ? HOY() : f, note: s.name, from: s.from, to: s.to, cat: s.cat, incomeType: s.incomeType, schedRef: C.refProg(s, f) });
+    formMov(null, { kind: s.kind, amount: C.montoSugerido(S, s), date: HOY(), note: s.name, from: s.from, to: s.to, cat: s.cat, incomeType: s.incomeType, schedRef: C.refProg(s, f) });
   },
   pagate: ({ m }) => {
     const deb = cuentasActivas(a => a.type === 'debito')[0];

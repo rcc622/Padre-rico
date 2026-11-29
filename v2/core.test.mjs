@@ -390,3 +390,48 @@ test('configV1: propone ingresos, gastos fijos y deudas sin tocar el estado', ()
   assert.deepEqual(C.chequeos(S), C.chequeos(base()));
   assert.deepEqual(C.configV1({}, '2026-11-29'), { ingresos: [], gastos: [], deudas: [], omitidos: [] });
 });
+
+test('quincena adelantada: el pago programado registrado antes cuenta en el periodo de su fecha', () => {
+  let S = base();
+  const deb = S.accounts[0].id;
+  S = C.agregarProgramado(S, { name: 'Salario', kind: 'ingreso', incomeType: 'salario', amount: 1225000, freq: 'mensual', days: [15, 30], start: '2026-12-01', to: deb });
+  S = C.agregarProgramado(S, { name: 'Renta', kind: 'gasto', cat: 'renta', amount: 450000, freq: 'mensual', days: [1], start: '2026-12-02', from: deb });
+  const [sal, renta] = S.schedules;
+  const A = C.periodo('2026-12-01'), B = C.periodo('2026-12-15'), Cq = C.periodo('2026-12-30');
+  const antes = [A, B, Cq].map(q => C.reporteQuincena(S, q));
+  // El 15 cae en fin de semana: depositan el viernes 11.
+  S = C.registrarProgramado(S, sal, '2026-12-15', { fechaPago: '2026-12-11' });
+  let a = C.reporteQuincena(S, A), b = C.reporteQuincena(S, B);
+  assert.ok(a.cuadra && b.cuadra);
+  assert.equal(a.cierre, antes[0].cierre + 1225000); // el saldo real ya lo tiene
+  assert.equal(a.adelantado, 1225000);
+  assert.equal(a.entradas, antes[0].entradas); // pero no es ingreso de este periodo
+  assert.equal(b.inicio, antes[1].inicio);
+  assert.equal(b.lineas['Ingreso · Salario'].entra, 1225000);
+  assert.equal(b.adelantado, 0);
+  assert.ok(!C.pendientes(S, B.start, B.end).some(p => p.prog.id === sal.id && p.fecha === '2026-12-15'));
+  // A medio periodo (corte el 12) también cuadra y el saldo lo incluye.
+  const a12 = C.reporteQuincena(S, A, '2026-12-12');
+  assert.ok(a12.cuadra);
+  assert.equal(a12.adelantado, 1225000);
+  // Renta del 1 de enero pagada el 29 de diciembre: gasto del periodo que empieza el 30.
+  S = C.registrarProgramado(S, renta, '2027-01-01', { fechaPago: '2026-12-29' });
+  b = C.reporteQuincena(S, B);
+  const c = C.reporteQuincena(S, Cq);
+  assert.ok(b.cuadra && c.cuadra);
+  assert.equal(b.adelantado, -450000);
+  assert.equal(b.porGrupo.esencial, antes[1].porGrupo.esencial);
+  assert.equal(c.porGrupo.esencial, antes[2].porGrupo.esencial + 450000);
+  assert.equal(c.lineas.Gastos.sale, 450000);
+  assert.equal(c.inicio, b.cierre + 450000);
+  // Pagar TARDE no cambia nada: cuenta en su fecha real.
+  let T = base();
+  T = C.agregarProgramado(T, { name: 'Salario', kind: 'ingreso', incomeType: 'salario', amount: 1225000, freq: 'mensual', days: [15], start: '2026-12-01', to: T.accounts[0].id });
+  T = C.registrarProgramado(T, T.schedules[0], '2026-12-15', { fechaPago: '2026-12-31' });
+  assert.equal(C.reporteQuincena(T, B).entradas, 0);
+  assert.equal(C.reporteQuincena(T, Cq).lineas['Ingreso · Salario'].entra, 1225000);
+  assert.equal(C.reporteQuincena(T, Cq).adelantado, 0);
+  assert.equal(C.enPeriodo({ date: '2027-01-13', schedRef: 'x@2027-01-15' }, C.periodo('2027-01-15')), 'si');
+  assert.equal(C.enPeriodo({ date: '2027-01-13', schedRef: 'x@2027-01-15' }, C.periodo('2027-01-13')), 'adelantado');
+  assert.equal(C.enPeriodo({ date: '2026-12-16', schedRef: 'x@2026-12-20' }, B), 'si'); // adelantado dentro del mismo periodo
+});

@@ -1,6 +1,6 @@
 // Service worker de Padre Rico v2 (scope /v2/, separado del de la app vieja).
 // Red primero para todo: así nunca corre un core.js viejo con un index.html nuevo. Sin internet, usa el cache.
-const C = 'pr2-v3';
+const C = 'pr2-v4';
 const FILES = ['./', './index.html', './core.js', './manifest.json', './icon.svg'];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => e.waitUntil(Promise.all([

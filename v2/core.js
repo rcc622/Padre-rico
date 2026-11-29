@@ -469,7 +469,7 @@ export function topes(S, q) {
   for (let p = periodo(S.settings.inicio, cfg); p.end < q.start; p = periodoSig(p, cfg)) {
     const gasto = { hormiga: 0, salida: 0, esencial: 0 };
     for (const t of S.txs) {
-      if (t.hist || t.date < p.start || t.date > p.end || t.date < S.settings.inicio) continue;
+      if (enPeriodo(t, p) !== 'si' || t.date < S.settings.inicio) continue;
       if (t.kind === 'gasto') gasto[grupoDe(t.cat)] += t.amount;
       if (t.kind === 'reembolso' && t.cat) gasto[grupoDe(t.cat)] -= t.amount;
     }
@@ -477,14 +477,32 @@ export function topes(S, q) {
   }
   return { hormiga: Math.max(0, base.hormiga + carry.hormiga), salida: Math.max(0, base.salida + carry.salida) };
 }
+// ¿En qué periodo CUENTA un movimiento? Normalmente en el de su fecha. Excepción: un pago programado
+// que se registró ANTES de su fecha y en un periodo anterior (la quincena que cae en fin de semana o
+// feriado y te depositan antes; la renta del día 1 pagada el 29) cuenta en el periodo de su fecha
+// programada. La fecha real no cambia: los saldos y el disponible lo reflejan desde el día que pasó.
+// 'si' = cuenta en q · 'adelantado' = pasó dentro de q pero cuenta en un periodo posterior · 'no'.
+export function enPeriodo(t, q, fin = q.end) {
+  if (t.hist) return 'no';
+  const f = t.schedRef ? String(t.schedRef).split('@').pop() : null;
+  const prog = f && isDate(f) && f > t.date ? f : null;
+  if (t.date >= q.start && t.date <= fin) return prog && prog > q.end ? 'adelantado' : 'si';
+  return prog && t.date < q.start && prog >= q.start && prog <= q.end ? 'si' : 'no';
+}
 export function reporteQuincena(S, q, corte = q.end) {
   const fin = corte < q.end ? corte : q.end;
   const liq = new Set(S.accounts.filter(a => LIQUIDAS.includes(a.type)).map(a => a.id));
-  const enRango = t => !t.hist && t.date >= q.start && t.date <= fin;
+  const enRango = t => enPeriodo(t, q, fin) === 'si';
+  const neto = t => (t.to && liq.has(t.to) ? t.amount : 0) - (t.from && liq.has(t.from) ? t.amount : 0);
   // Los saldos iniciales capturados dentro de la quincena cuentan como saldo de arranque, no como entrada.
   const aperturas = S.txs.filter(t => enRango(t) && t.kind === 'apertura');
+  // Lo que se adelantó desde un periodo anterior ya está en el saldo real del arranque: se descuenta
+  // del inicio porque aquí aparece como entrada o salida del periodo.
+  const traido = S.txs.filter(t => t.date < q.start && enRango(t)).reduce((s, t) => s + neto(t), 0);
+  // Lo que pasó en este periodo pero cuenta en uno posterior: no es entrada ni salida de aquí.
+  const adelantado = S.txs.filter(t => enPeriodo(t, q, fin) === 'adelantado').reduce((s, t) => s + neto(t), 0);
   const inicio = [...liq].reduce((s, id) => s + saldo(S, id, addDays(q.start, -1)), 0)
-    + aperturas.reduce((s, t) => s + (liq.has(t.to) ? t.amount : 0) - (liq.has(t.from) ? t.amount : 0), 0);
+    + aperturas.reduce((s, t) => s + (liq.has(t.to) ? t.amount : 0) - (liq.has(t.from) ? t.amount : 0), 0) - traido;
   const cierre = [...liq].reduce((s, id) => s + saldo(S, id, fin), 0);
   const lineas = {}; // concepto → {entra, sale}
   const suma = (k, campo, v) => { (lineas[k] ??= { entra: 0, sale: 0 })[campo] += v; };
@@ -524,10 +542,10 @@ export function reporteQuincena(S, q, corte = q.end) {
   const pendSale = pend.filter(p => liq.has(p.prog.from)).reduce((s, p) => s + p.monto, 0);
   const pendEntra = pend.filter(p => liq.has(p.prog.to) && !liq.has(p.prog.from)).reduce((s, p) => s + p.monto, 0);
   return {
-    q, inicio, cierre, entradas, salidas, lineas, porGrupo, porCat, credito,
+    q, inicio, cierre, entradas, salidas, lineas, porGrupo, porCat, credito, adelantado,
     pendientes: pend.filter(tocaLiq), pendSale, pendEntra,
     proyeccion: cierre + pendEntra - pendSale,
-    cuadra: inicio + entradas - salidas === cierre,
+    cuadra: inicio + entradas - salidas + adelantado === cierre,
     topes: topes(S, q),
   };
 }

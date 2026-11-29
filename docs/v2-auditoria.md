@@ -50,7 +50,7 @@ Pruebas: `node --test v2/core.test.mjs` (15 casos, incluye 500 movimientos aleat
 
 ## Apertura a más usuarios (29-nov-2026)
 
-Auditoría UX/UI con sondas (390×844, 6 pantallas + formulario): contraste 0 fallas de 299 pares medidos, 0 controles sin nombre accesible, 0 desbordes, foco 3px a 6.71:1 (SC 1.4.11 pide 3:1). Lo que las sondas no ven y sí bloqueaba a otros usuarios:
+Auditoría UX/UI con sondas (390×844, 6 pantallas + formulario): contraste 0 fallas de 303 pares medidos, 0 controles visibles sin nombre accesible, 0 desbordes, foco 3px a 6.71:1 (SC 1.4.11 pide 3:1). Lo que las sondas no ven y sí bloqueaba a otros usuarios:
 
 | Hallazgo | Cambio |
 |---|---|

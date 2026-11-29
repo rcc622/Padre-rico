@@ -262,13 +262,68 @@ export function agregarCajita(S, { name, accountId, meta = null }) {
   if (!name?.trim()) throw new Error('Ponle nombre a la cajita.');
   const a = cuenta(S, accountId);
   if (!a || esPasivo(a)) throw new Error('Una cajita vive dentro de una cuenta de débito, efectivo o ahorro.');
-  return { ...S, envelopes: [...S.envelopes, { id: uid(), name: name.trim(), accountId, meta }] };
+  return { ...S, envelopes: [...S.envelopes, { id: uid(), name: name.trim(), accountId, meta: validarMeta(meta) }] };
+}
+// meta de una cajita: { monto (centavos), fecha } — ambos opcionales.
+function validarMeta(m) {
+  if (!m || !m.monto) return null;
+  if (!Number.isInteger(m.monto) || m.monto <= 0) throw new Error('La meta debe ser un monto mayor a 0.');
+  if (m.fecha && !isDate(m.fecha)) throw new Error('Fecha de la meta inválida.');
+  return { monto: m.monto, fecha: m.fecha || null };
+}
+export function editarCajita(S, id, { name, meta }) {
+  if (!name?.trim()) throw new Error('Ponle nombre a la cajita.');
+  return { ...S, envelopes: S.envelopes.map(e => (e.id === id ? { ...e, name: name.trim(), meta: validarMeta(meta) } : e)) };
+}
+// Cuánto apartar por periodo para llegar a la meta en su fecha (cuenta el periodo actual).
+export function aporteSugerido(S, env, hoyF) {
+  if (!env.meta) return 0;
+  const falta = Math.max(0, env.meta.monto - saldoCajita(S, env.id));
+  if (!env.meta.fecha || env.meta.fecha <= hoyF) return falta;
+  const cfg = S.settings.periodo ?? PERIODO_DEF;
+  let n = 0;
+  for (let p = periodo(hoyF, cfg); p.start <= env.meta.fecha && n < 500; p = periodoSig(p, cfg)) n++;
+  return Math.ceil(falta / Math.max(1, n));
 }
 
 export function borrarCajita(S, id) {
   if (saldoCajita(S, id)) throw new Error('Vacía la cajita antes de borrarla (regresa su dinero a la cuenta).');
   if (S.txs.some(t => t.envFrom === id || t.envTo === id)) return { ...S, envelopes: S.envelopes.map(e => (e.id === id ? { ...e, archivada: true } : e)) };
   return { ...S, envelopes: S.envelopes.filter(e => e.id !== id) };
+}
+const aperturaDe = (S, id) => S.txs.find(t => t.kind === 'apertura' && (t.to === id || t.from === id));
+export function saldoInicial(S, id) {
+  const t = aperturaDe(S, id);
+  return t ? { monto: t.to === id ? t.amount : -t.amount, fecha: t.date } : null;
+}
+// Corrige el saldo con el que arrancó una cuenta (mientras no esté conciliada).
+export function editarSaldoInicial(S, id, monto, fecha) {
+  const a = cuenta(S, id), vieja = aperturaDe(S, id);
+  if (!a) throw new Error('Cuenta no encontrada.');
+  if (!Number.isInteger(monto)) throw new Error('Saldo inválido.');
+  const N = { ...S, txs: S.txs.filter(t => t !== vieja) };
+  const nueva = monto ? [{ id: uid(), kind: 'apertura', date: fecha, amount: Math.abs(monto), [monto > 0 ? 'to' : 'from']: id, note: 'Saldo inicial' }] : [];
+  const e = vieja ? erroresCierre(S, vieja) : [];
+  if (e.length) throw new Error(e[0]);
+  return commit(S, { ...N, txs: [...N.txs, ...nueva] }, nueva);
+}
+// Solo se puede eliminar una cuenta que no tiene más que su saldo inicial.
+export function borrarCuenta(S, id) {
+  if (S.txs.some(t => (t.from === id || t.to === id) && t.kind !== 'apertura')) throw new Error('Esta cuenta ya tiene movimientos. Déjala en $0 y archívala.');
+  if (S.envelopes.some(e => e.accountId === id) || S.schedules.some(s => s.from === id || s.to === id)) throw new Error('Primero borra sus cajitas y pagos programados.');
+  if (cerradoHasta(S, id)) throw new Error('Esta cuenta ya está conciliada. Archívala.');
+  const N = { ...S, accounts: S.accounts.filter(a => a.id !== id), txs: S.txs.filter(t => t.from !== id && t.to !== id) };
+  const e = erroresSaldos(N);
+  if (e.length) throw new Error(e[0]);
+  return N;
+}
+// Busca la categoría del último gasto con el mismo concepto.
+export function categoriaPorConcepto(S, concepto) {
+  const k = (concepto ?? '').trim().toLowerCase();
+  if (k.length < 3) return null;
+  let mejor = null;
+  for (const t of S.txs) if (t.kind === 'gasto' && t.note && t.note.trim().toLowerCase() === k && (!mejor || t.date >= mejor.date) && byId(S.cats, t.cat)) mejor = t;
+  return mejor?.cat ?? null;
 }
 export function archivarCuenta(S, id) {
   if (saldo(S, id)) throw new Error('Solo puedes archivar una cuenta en $0.');
@@ -402,8 +457,24 @@ export function estadoTDC(S, tdcId, fecha) {
 }
 
 // ---------- reporte de quincena ----------
+// Tope del periodo. Con "acumular" activo, lo que sobró (o lo que te pasaste) en periodos anteriores
+// se suma (o resta) al tope de este, con límite de un tope completo hacia arriba o hacia abajo.
 export function topes(S, q) {
-  return { ...S.settings.topes, ...(S.settings.topesPorQna?.[q.key] ?? {}) };
+  const base = S.settings.topes;
+  if (!S.settings.acumularTopes || !S.settings.inicio) return { ...base };
+  const cfg = S.settings.periodo ?? PERIODO_DEF;
+  const grupoDe = id => byId(S.cats, id)?.grupo ?? 'esencial';
+  const carry = { hormiga: 0, salida: 0 };
+  for (let p = periodo(S.settings.inicio, cfg); p.end < q.start; p = periodoSig(p, cfg)) {
+    const gasto = { hormiga: 0, salida: 0, esencial: 0 };
+    for (const t of S.txs) {
+      if (t.hist || t.date < p.start || t.date > p.end || t.date < S.settings.inicio) continue;
+      if (t.kind === 'gasto') gasto[grupoDe(t.cat)] += t.amount;
+      if (t.kind === 'reembolso' && t.cat) gasto[grupoDe(t.cat)] -= t.amount;
+    }
+    for (const g of ['hormiga', 'salida']) carry[g] = Math.max(-base[g], Math.min(base[g], base[g] + carry[g] - gasto[g]));
+  }
+  return { hormiga: Math.max(0, base.hormiga + carry.hormiga), salida: Math.max(0, base.salida + carry.salida) };
 }
 export function reporteQuincena(S, q, corte = q.end) {
   const fin = corte < q.end ? corte : q.end;

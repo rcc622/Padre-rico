@@ -281,3 +281,61 @@ test('varias tarjetas: cada una con su corte, su pago y su renglón', () => {
   assert.equal(C.patrimonio(S), antes);
   assert.equal(C.reporteQuincena(S, C.periodo('2026-12-05')).cierre, r.cierre);
 });
+
+test('corregir saldo inicial y eliminar una cuenta recién creada', () => {
+  let S = base();
+  const visa = id(S, 'Visa'), deb = id(S, 'Débito');
+  assert.deepEqual(C.saldoInicial(S, visa), { monto: -782700, fecha: '2026-11-30' });
+  S = C.editarSaldoInicial(S, visa, -792255, '2026-11-29');
+  assert.equal(C.saldo(S, visa), -792255);
+  assert.equal(S.txs.filter(t => t.kind === 'apertura' && (t.from === visa || t.to === visa)).length, 1);
+  S = C.editarSaldoInicial(S, id(S, 'Kueski'), -500000, '2026-11-30');
+  assert.equal(C.saldo(S, id(S, 'Kueski')), -500000);
+  S = C.borrarCuenta(S, id(S, 'Kueski'));
+  assert.equal(S.accounts.length, 3);
+  S = C.agregar(S, { kind: 'gasto', from: deb, amount: 100, cat: 'cafe', date: '2026-12-01' });
+  assert.throws(() => C.borrarCuenta(S, deb), /ya tiene movimientos/);
+  assert.throws(() => C.editarSaldoInicial(S, deb, 0, '2026-11-30'), /quedaría/);
+  const r = C.conciliar(S, deb, '2026-12-02', 499900);
+  assert.throws(() => C.editarSaldoInicial(r.S, deb, 600000, '2026-11-30'), /conciliada/);
+});
+
+test('cajita con meta y fecha: sugiere cuánto apartar por periodo', () => {
+  let S = base();
+  const deb = id(S, 'Débito');
+  S = C.agregarCajita(S, { name: 'Escuela', accountId: deb, meta: { monto: 300000, fecha: '2027-01-20' } });
+  const e = S.envelopes[0];
+  // 30-nov→14-dic, 15→29-dic, 30-dic→14-ene, 15→29-ene: 4 periodos.
+  assert.equal(C.aporteSugerido(S, e, '2026-11-30'), 75000);
+  S = C.agregar(S, { kind: 'transfer', from: deb, to: deb, envTo: e.id, amount: 75000, date: '2026-11-30' });
+  assert.equal(C.aporteSugerido(S, e, '2026-12-15'), 75000);
+  assert.equal(C.aporteSugerido(S, e, '2027-02-01'), 225000, 'fecha vencida: todo lo que falta');
+  S = C.editarCajita(S, e.id, { name: 'Escuela 2027', meta: null });
+  assert.equal(C.aporteSugerido(S, S.envelopes[0], '2026-12-15'), 0);
+  assert.throws(() => C.agregarCajita(S, { name: 'X', accountId: deb, meta: { monto: -5 } }), /meta/);
+});
+
+test('topes acumulables: lo que sobra o te pasas se arrastra, con límite', () => {
+  let S = base();
+  const deb = id(S, 'Débito');
+  S = { ...S, settings: { ...S.settings, inicio: '2026-11-30', topes: { hormiga: 70000, salida: 100000 } } };
+  S = C.agregar(S, { kind: 'gasto', from: deb, amount: 50000, cat: 'oxxo', date: '2026-12-01' });   // sobran 200
+  S = C.agregar(S, { kind: 'gasto', from: deb, amount: 130000, cat: 'salida', date: '2026-12-02' }); // se pasa 300
+  const q2 = C.periodo('2026-12-15');
+  assert.deepEqual(C.topes(S, q2), { hormiga: 70000, salida: 100000 }, 'apagado: tope fijo');
+  S = { ...S, settings: { ...S.settings, acumularTopes: true } };
+  assert.deepEqual(C.topes(S, q2), { hormiga: 90000, salida: 70000 });
+  assert.deepEqual(C.topes(S, C.periodo('2026-11-30')), { hormiga: 70000, salida: 100000 }, 'el primer periodo no arrastra nada');
+  // Sin gastar nada en q2, el sobrante se topa en un tope completo.
+  assert.deepEqual(C.topes(S, C.periodo('2027-01-15')), { hormiga: 140000, salida: 200000 });
+});
+
+test('categoría sugerida por el último gasto con el mismo concepto', () => {
+  let S = base();
+  const deb = id(S, 'Débito');
+  S = C.agregar(S, { kind: 'gasto', from: deb, amount: 20000, cat: 'comidaFuera', date: '2026-12-01', note: 'Tacos Lucas' });
+  S = C.agregar(S, { kind: 'gasto', from: deb, amount: 20000, cat: 'salida', date: '2026-12-05', note: 'tacos lucas ' });
+  assert.equal(C.categoriaPorConcepto(S, ' TACOS LUCAS'), 'salida');
+  assert.equal(C.categoriaPorConcepto(S, 'ta'), null);
+  assert.equal(C.categoriaPorConcepto(S, 'algo nuevo'), null);
+});

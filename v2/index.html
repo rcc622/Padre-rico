@@ -291,8 +291,8 @@ function vArranque() {
   <label for="fIni">Fecha de los saldos</label><input id="fIni" type="date" value="${HOY()}">
   <div class="seg">${PLANTILLAS.map(([n, t]) => `<button class="small" data-a="nuevaCuenta" data-name="${esc(n)}" data-type="${t}">+ ${esc(n)}</button>`).join('')}</div>
   <button class="ghost" data-a="nuevaCuenta" style="width:100%;margin-top:8px">+ Otra cuenta</button></div>
-  ${S.accounts.length ? `<div class="card"><h3>3 · Revisa y empieza</h3>${S.accounts.map(a => `<div class="row"><span>${esc(a.name)} <span class="pill">${esc(C.ACC_TYPES[a.type])}</span></span><b>${$$(C.saldo(S, a.id))}</b></div>`).join('')}
-    <p class="muted" style="margin-top:8px">Patrimonio: ${$$(C.patrimonio(S))}. Si algo está mal, edítalo después en Cuentas → Conciliar.</p>
+  ${S.accounts.length ? `<div class="card"><h3>3 · Revisa y empieza</h3>${S.accounts.map(a => `<div class="row"><span>${esc(a.name)} <span class="pill">${esc(C.ACC_TYPES[a.type])}</span></span><span><b>${$$(C.saldo(S, a.id))}</b> <button class="small ghost" data-a="editarCuenta" data-id="${a.id}" aria-label="Editar ${esc(a.name)}">Editar</button></span></div>`).join('')}
+    <p class="muted" style="margin-top:8px">Patrimonio: ${$$(C.patrimonio(S))}. Si algo está mal, toca Editar para corregir el saldo o eliminar la cuenta.</p>
     <div class="actions"><button data-a="listo">Listo, empezar</button></div></div>` : ''}`;
 }
 
@@ -324,7 +324,8 @@ function vInicio(avisos) {
     <div class="card"><div class="muted">${esActual ? 'Disponible hoy' : 'Cierre'}</div><div class="big ${r.cierre < 0 ? 'neg' : ''}">${$$(r.cierre)}</div><div class="muted">débito + efectivo</div></div>
     <div class="card"><div class="muted">Cierre proyectado</div><div class="big ${rFin.proyeccion < 0 ? 'neg' : 'pos'}">${$$(rFin.proyeccion)}</div><div class="muted">si pagas lo pendiente</div></div>
   </div>
-  ${pagate > 0 ? `<div class="card"><div class="row"><span>${lu('piggy-bank')} <b>Págate primero:</b> aparta ${$$(pagate)} (${S.settings.savPct}%)</span><button class="small" data-a="pagate" data-m="${pagate}">Apartar</button></div></div>` : ''}
+  ${esActual ? `<div class="card"><div class="row"><span>${lu('banknote')} <b>Reparte tu ${nomP()}:</b> dale destino a tu dinero libre</span><button class="small" data-a="repartir">Repartir</button></div></div>` : ''}
+  ${pagate > 0 && !S.envelopes.length ? `<div class="card"><div class="row"><span>${lu('piggy-bank')} <b>Págate primero:</b> aparta ${$$(pagate)} (${S.settings.savPct}%)</span><button class="small" data-a="pagate" data-m="${pagate}">Apartar</button></div></div>` : ''}
   <h2>Pendiente ${esteP()}</h2>
   <div class="card">${rFin.pendientes.length ? rFin.pendientes.map(p => `
     <div class="row"><span>${p.fecha < hoy ? '<span class="pill bad">vencido</span> ' : ''}${esc(p.prog.name)}<br><span class="muted">${fFecha(p.fecha)}</span></span>
@@ -360,14 +361,17 @@ function sugerenciaAhorro(q) {
 }
 
 // ---------- movimientos ----------
-let filtroMov = 'qna';
+let filtroMov = 'qna', buscaMov = '';
 function vMovs() {
   const q = qSel;
-  const lista = S.txs.filter(t => (filtroMov === 'hist' ? t.hist : !t.hist) && (filtroMov !== 'qna' || (t.date >= q.start && t.date <= q.end)))
+  const texto = t => `${t.note ?? ''} ${cat(t.cat)?.name ?? ''} ${acc(t.from)?.name ?? ''} ${acc(t.to)?.name ?? ''}`.toLowerCase();
+  const lista = S.txs.filter(t => (filtroMov === 'hist' ? t.hist : !t.hist) && (buscaMov ? texto(t).includes(buscaMov) : filtroMov !== 'qna' || (t.date >= q.start && t.date <= q.end)))
     .sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id)));
   const porDia = {};
   lista.slice(0, 400).forEach(t => (porDia[t.date] ??= []).push(t));
   return `
+  <label for="bq" class="sr">Buscar movimientos</label><input id="bq" type="search" data-a="buscar" value="${esc(buscaMov)}" placeholder="Buscar concepto, categoría o #etiqueta" enterkeyhint="search">
+  ${buscaMov ? `<p class="muted" style="margin:6px 2px">Resultados de "${esc(buscaMov)}" en ${filtroMov === 'hist' ? 'el historial' : 'todos tus movimientos'}.</p>` : ''}
   <div class="seg" role="group" aria-label="Filtro">
     ${[['qna', esteP().replace(/^e/, 'E')], ['todos', 'Todos'], ['hist', 'Historial importado']].map(([k, n]) => `<button aria-pressed="${filtroMov === k}" data-a="filtroMov" data-k="${k}">${n}</button>`).join('')}
   </div>
@@ -407,10 +411,11 @@ function formMov(tx = null, pre = {}) {
     };
     const monto = `<label for="m">Monto</label><input id="m" inputmode="decimal" autocomplete="off" required value="${v.amount ? (v.amount / 100).toFixed(2) : ''}" placeholder="0.00">`;
     const fecha = `<label for="f">Fecha</label><input id="f" type="date" required value="${v.date}">`;
-    const nota = `<label for="n">Concepto</label><input id="n" maxlength="120" value="${esc(v.note)}" placeholder="Opcional">`;
+    const conceptos = [...new Set(S.txs.filter(t => t.kind === 'gasto' && t.note).slice(-400).map(t => t.note.trim()))].slice(-150);
+    const nota = `<label for="n">Concepto</label><input id="n" maxlength="120" value="${esc(v.note)}" placeholder="Opcional. Puedes usar #etiquetas" ${tipo === 'gasto' ? 'list="conceptos" autocomplete="off"' : ''}>${tipo === 'gasto' ? `<datalist id="conceptos">${conceptos.map(c => `<option value="${esc(c)}">`).join('')}</datalist>` : ''}`;
     const noLiab = a => !C.esPasivo(a);
     let h = monto;
-    if (tipo === 'gasto') h += sel('c', 'Categoría', opcCats, v.cat) + sel('fr', 'Pagado con', s => opcCuentas(s, a => a.type !== 'porCobrar'), v.from) + `<div id="cj"></div>`;
+    if (tipo === 'gasto') h += nota + sel('c', 'Categoría', opcCats, v.cat) + sel('fr', 'Pagado con', s => opcCuentas(s, a => a.type !== 'porCobrar'), v.from) + `<div id="cj"></div>`;
     if (tipo === 'ingreso') h += `<label for="it">Tipo de ingreso</label><select id="it">${Object.entries(C.INCOME_TYPES).map(([k, n]) => `<option value="${k}" ${k === v.incomeType ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <p class="muted">¿Te regresaron dinero que prestaste, un préstamo o un reembolso? Usa "Mover / pagar" o "Reembolso": no es ingreso.</p>` + sel('to', 'Entra a', s => opcCuentas(s, noLiab), v.to);
     if (tipo === 'transfer') h += sel('fr', 'Sale de', s => opcCuentas(s), v.from) + `<div id="cj"></div>` + sel('to', 'Entra a', s => opcCuentas(s), v.to) + `<div id="cj2"></div>
@@ -423,12 +428,18 @@ function formMov(tx = null, pre = {}) {
       + sel('c', 'Categoría', opcCats, v.cat)
       + `<label for="pc">Primer pago</label><input id="pc" type="date" value="${C.addDays(HOY(), 15)}">
          <label for="fq">Frecuencia</label><select id="fq"><option value="mensual">Mensual</option><option value="quincenal">Quincenal (15 y 30)</option></select>`;
-    h += (tipo === 'msi' ? `<label for="f">Fecha de compra</label><input id="f" type="date" required value="${v.date}">` : fecha) + nota;
+    h += (tipo === 'msi' ? `<label for="f">Fecha de compra</label><input id="f" type="date" required value="${v.date}">` : fecha) + (tipo === 'gasto' ? '' : nota);
     $('#campos', d).innerHTML = h;
     const pintaCajitas = () => {
       if ($('#cj', d)) $('#cj', d).innerHTML = cajitas('ef', $('#fr', d)?.value, v.envFrom, 'De la cajita');
       if ($('#cj2', d)) $('#cj2', d).innerHTML = cajitas('et', $('#to', d)?.value, v.envTo, 'A la cajita');
     };
+    if (tipo === 'gasto') {
+      // La categoría se llena sola con la del último gasto de ese concepto, salvo que ya la hayas elegido a mano.
+      let tocada = !!tx;
+      $('#c', d).addEventListener('change', () => { tocada = true; });
+      $('#n', d).addEventListener('input', () => { const c = C.categoriaPorConcepto(S, $('#n', d).value); if (c && !tocada) $('#c', d).value = c; });
+    }
     $('#fr', d)?.addEventListener('change', pintaCajitas); $('#to', d)?.addEventListener('change', pintaCajitas); pintaCajitas();
     $('#m', d).focus();
   };
@@ -478,7 +489,7 @@ function vCuentas() {
       const rec = C.cerradoHasta(S, a.id);
       return `<div class="card">
         <div class="row"><h3 style="margin:0">${esc(a.name)} <span class="pill">${esc(C.ACC_TYPES[a.type])}</span></h3><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
-        ${envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><span>${lu('coins')} ${esc(e.name)}</span><span>${$$(C.saldoCajita(S, e.id))} <button class="small ghost" data-a="cajita" data-id="${e.id}" aria-label="Mover dinero de ${esc(e.name)}">Mover</button></span></div>`).join('') : ''}
+        ${envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><span>${lu('coins')} ${esc(e.name)}${e.meta ? `<br><span class="muted">meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}</span>` : ''}</span><span>${$$(C.saldoCajita(S, e.id))} <button class="small ghost" data-a="cajita" data-id="${e.id}" aria-label="Mover dinero de ${esc(e.name)}">Mover</button></span></div>`).join('') : ''}
         ${pend.length ? `<p class="muted" style="margin-top:6px">${pend.length} pago${pend.length > 1 ? 's' : ''} pendiente${pend.length > 1 ? 's' : ''}: ${pend.slice(0, 4).map(p => `${fCorta(p.fecha)} ${$$(p.monto)}`).join(' · ')}</p>` : ''}
         <p class="muted" style="margin-top:6px">${rec ? `Conciliada al ${fCorta(rec)}` : 'Sin conciliar'}</p>
         <div class="actions"><button class="small" data-a="conciliar" data-id="${a.id}">Conciliar</button>
@@ -558,6 +569,7 @@ function vMas() {
     <button class="ghost" data-a="nuevoProg" style="width:100%;margin-top:8px">+ Agregar pago programado</button></div>
   <h2>Periodo, topes y ahorro</h2>
   <div class="card">${campoPeriodo()}<p class="muted" style="margin-top:10px">Topes por ${nomP()}. <b>Hormiga</b>: gastos chicos del día a día (tienda, café, antojos). <b>Salidas</b>: paseos, restaurantes y compras de impulso.</p><div class="grid2"><div><label for="th">Hormiga</label><input id="th" inputmode="decimal" value="${t.hormiga / 100}"></div><div><label for="ts">Salidas</label><input id="ts" inputmode="decimal" value="${t.salida / 100}"></div></div>
+    <label class="chk" style="border:0"><input type="checkbox" id="ac" ${S.settings.acumularTopes ? 'checked' : ''}><span>Acumular: lo que sobre se suma al siguiente ${nomP()} y lo que me pase se resta</span></label>
     <label for="sp">Págate primero (% de salario y bono)</label><input id="sp" type="number" min="0" max="80" value="${S.settings.savPct}">
     <label for="sa">Cuenta de ahorro para Págate primero</label><select id="sa"><option value="">—</option>${opcCuentas(S.settings.ahorroCuenta, a => ['ahorro', 'inversion'].includes(a.type))}</select>
     <div class="actions"><button data-a="guardarAjustes">Guardar</button></div></div>
@@ -580,17 +592,21 @@ function vMas() {
 // ---------- formularios auxiliares ----------
 function formCuenta(a = null, pre = {}) {
   const v = { name: '', type: 'debito', ...pre, ...a };
+  const si = a ? C.saldoInicial(S, a.id) : null, cerrada = a && C.cerradoHasta(S, a.id);
+  const soloApertura = a && !S.txs.some(t => (t.from === a.id || t.to === a.id) && t.kind !== 'apertura');
+  const siTxt = si ? (Math.abs(si.monto) / 100).toFixed(2) : '';
   const d = abrir(`<form id="fc" novalidate><h2 id="dlgTitle" style="margin-top:0">${a ? 'Editar cuenta' : 'Nueva cuenta'}</h2>
     <label for="cn">Nombre</label><input id="cn" required value="${esc(v.name)}">
     <label for="ct">Tipo</label><select id="ct" ${a ? 'disabled' : ''}>${Object.entries(C.ACC_TYPES).map(([k, n]) => `<option value="${k}" ${k === v.type ? 'selected' : ''}>${n}</option>`).join('')}</select>
-    ${a ? '' : `<label for="cs" id="csl">Saldo real hoy</label><input id="cs" inputmode="decimal" placeholder="0.00"><label for="cf">Fecha del saldo</label><input id="cf" type="date" value="${$('#fIni')?.value || HOY()}">`}
+    ${cerrada ? `<p class="muted" style="margin-top:8px">El saldo inicial ya no se puede cambiar porque la cuenta está conciliada. Corrige con Conciliar.</p>` : `<label for="cs" id="csl"></label><input id="cs" inputmode="decimal" placeholder="0.00" value="${siTxt}"><label for="cf">Fecha del saldo</label><input id="cf" type="date" value="${si?.fecha ?? ($('#fIni')?.value || S.settings.inicio || HOY())}">`}
     <div id="ctdc"><div class="grid2"><div><label for="cl">Límite</label><input id="cl" inputmode="decimal" value="${v.limit ? v.limit / 100 : ''}"></div><div><label for="cc">Día de corte</label><input id="cc" type="number" min="1" max="31" value="${v.corteDay ?? 30}"></div></div><label for="cd">Día límite de pago</label><input id="cd" type="number" min="1" max="31" value="${v.dueDay ?? 10}"></div>
     <p class="err" id="err" role="alert"></p>
-    <div class="actions">${a ? '<button type="button" class="danger" id="arch">Archivar</button>' : ''}<button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Guardar</button></div></form>`);
+    <div class="actions">${a ? (soloApertura ? '<button type="button" class="danger" id="cdel">Eliminar</button>' : '<button type="button" class="danger" id="arch">Archivar</button>') : ''}<button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Guardar</button></div></form>`);
+  $('#cdel', d)?.addEventListener('click', () => { if (confirm(`¿Eliminar ${a.name}?`)) intentar(() => { set(C.borrarCuenta(S, a.id), 'Cuenta eliminada'); d.close(); }, $('#err', d)); });
   const ajusta = () => {
     const t = $('#ct', d).value;
     $('#ctdc', d).classList.toggle('hide', t !== 'tdc');
-    if ($('#csl', d)) $('#csl', d).textContent = C.esPasivo({ type: t }) ? 'Lo que debes hoy' : 'Saldo real hoy';
+    if ($('#csl', d)) $('#csl', d).textContent = C.esPasivo({ type: t }) ? (a ? 'Lo que debías en esa fecha' : 'Lo que debes hoy') : (a ? 'Saldo en esa fecha' : 'Saldo real hoy');
   };
   $('#ct', d).addEventListener('change', ajusta); ajusta();
   $('#arch', d)?.addEventListener('click', () => intentar(() => { set(C.archivarCuenta(S, a.id), 'Cuenta archivada'); d.close(); }, $('#err', d)));
@@ -599,10 +615,15 @@ function formCuenta(a = null, pre = {}) {
     intentar(() => {
       const tipo = $('#ct', d).value;
       const extra = tipo === 'tdc' ? { limit: C.toCents($('#cl', d).value) || null, corteDay: Number($('#cc', d).value) || 30, dueDay: Number($('#cd', d).value) || 10 } : {};
-      if (a) { set({ ...S, accounts: S.accounts.map(x => (x.id === a.id ? { ...x, name: $('#cn', d).value.trim() || x.name, ...extra } : x)) }, 'Cuenta actualizada'); return d.close(); }
-      const raw = $('#cs', d).value.trim();
+      const raw = $('#cs', d)?.value.trim() ?? '';
       const saldoInicial = raw ? C.toCents(raw) : 0;
       if (Number.isNaN(saldoInicial)) throw new Error('Saldo inválido.');
+      if (a) {
+        let N = { ...S, accounts: S.accounts.map(x => (x.id === a.id ? { ...x, name: $('#cn', d).value.trim() || x.name, ...extra } : x)) };
+        const natural = C.esPasivo(a) ? -saldoInicial : saldoInicial, fecha = $('#cf', d)?.value;
+        if (!cerrada && (natural !== (si?.monto ?? 0) || (si && fecha !== si.fecha))) N = C.editarSaldoInicial(N, a.id, natural, fecha);
+        set(N, 'Cuenta actualizada'); return d.close();
+      }
       const N = C.agregarCuenta(S, { name: $('#cn', d).value, type: tipo, saldoInicial, fecha: $('#cf', d).value, ...extra });
       set({ ...N, settings: { ...N.settings, inicio: N.settings.inicio ?? $('#cf', d).value } }, 'Cuenta agregada');
       d.close();
@@ -675,22 +696,71 @@ function formConciliar(a) {
     }, $('#err', d));
   });
 }
-function formCajita(e) {
-  const d = abrir(`<form id="fj" novalidate><h2 id="dlgTitle" style="margin-top:0">${esc(e.name)}</h2>
-    <p>Tiene ${$$(C.saldoCajita(S, e.id))}. Libre en ${esc(acc(e.accountId).name)}: ${$$(C.saldoLibre(S, e.accountId))}.</p>
+function formCajita(e, accountId) {
+  const cta = acc(e?.accountId ?? accountId), sug = e ? C.aporteSugerido(S, e, HOY()) : 0;
+  const d = abrir(`<form id="fj" novalidate><h2 id="dlgTitle" style="margin-top:0">${e ? esc(e.name) : 'Nueva cajita'}</h2>
+    ${e ? `<p>Tiene ${$$(C.saldoCajita(S, e.id))}${e.meta ? ` de ${$$(e.meta.monto)}` : ''}. Libre en ${esc(cta.name)}: ${$$(C.saldoLibre(S, cta.id))}.</p>
+    ${sug ? `<p class="muted">Para llegar a tu meta aparta ${$$(sug)} por ${nomP()}.</p>` : ''}
     <div class="seg" role="group" aria-label="Dirección"><button type="button" data-dir="in" aria-pressed="true">Apartar</button><button type="button" data-dir="out" aria-pressed="false">Regresar al saldo libre</button></div>
-    <label for="jm">Monto</label><input id="jm" inputmode="decimal">
+    <label for="jm">Monto</label><input id="jm" inputmode="decimal" placeholder="${sug ? (sug / 100).toFixed(2) : '0.00'}">
+    <div class="actions"><button type="submit">Mover</button></div>
+    <details style="margin-top:14px"><summary>Nombre y meta</summary>` : `<p class="muted">Vive dentro de ${esc(cta.name)}. Sirve para apartar dinero con un propósito sin sacarlo de la cuenta.</p>`}
+    <label for="jn">Nombre</label><input id="jn" value="${esc(e?.name ?? '')}" placeholder="Renta, Navidad, Escuela…">
+    <div class="grid2"><div><label for="jg">Meta (opcional)</label><input id="jg" inputmode="decimal" value="${e?.meta ? e.meta.monto / 100 : ''}"></div><div><label for="jf">Para cuándo</label><input id="jf" type="date" value="${e?.meta?.fecha ?? ''}"></div></div>
+    ${e ? `<div class="actions"><button type="button" class="danger" id="jdel">Borrar cajita</button><button type="button" class="ghost" id="jsave">Guardar nombre y meta</button></div></details>` : ''}
     <p class="err" id="err" role="alert"></p>
-    <div class="actions"><button type="button" class="danger" id="jdel">Borrar cajita</button><button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Mover</button></div></form>`);
+    <div class="actions"><button type="button" class="ghost" data-cerrar>${e ? 'Cerrar' : 'Cancelar'}</button>${e ? '' : '<button type="submit">Crear cajita</button>'}</div></form>`);
   let dir = 'in';
+  const datos = () => { const g = $('#jg', d).value.trim(); const monto = g ? C.toCents(g) : 0; if (Number.isNaN(monto)) throw new Error('Meta inválida.'); return { name: $('#jn', d).value, meta: monto ? { monto, fecha: $('#jf', d).value || null } : null }; };
   d.querySelectorAll('[data-dir]').forEach(b => b.addEventListener('click', () => { dir = b.dataset.dir; d.querySelectorAll('[data-dir]').forEach(x => x.setAttribute('aria-pressed', x === b)); }));
-  $('#jdel', d).addEventListener('click', () => intentar(() => { set(C.borrarCajita(S, e.id), 'Cajita borrada'); d.close(); }, $('#err', d)));
+  $('#jdel', d)?.addEventListener('click', () => intentar(() => { set(C.borrarCajita(S, e.id), 'Cajita borrada'); d.close(); }, $('#err', d)));
+  $('#jsave', d)?.addEventListener('click', () => intentar(() => { set(C.editarCajita(S, e.id, datos()), 'Cajita actualizada'); d.close(); }, $('#err', d)));
   $('#fj', d).addEventListener('submit', ev => {
     ev.preventDefault();
     intentar(() => {
+      if (!e) { set(C.agregarCajita(S, { ...datos(), accountId }), 'Cajita creada'); return d.close(); }
       const t = { kind: 'transfer', from: e.accountId, to: e.accountId, amount: cent($('#jm', d).value), date: HOY(), note: dir === 'in' ? `Apartar a ${e.name}` : `Regresar de ${e.name}` };
       t[dir === 'in' ? 'envTo' : 'envFrom'] = e.id;
       set(C.agregar(S, t), 'Listo'); d.close();
+    }, $('#err', d));
+  });
+}
+
+// Reparte el dinero libre del periodo: ahorro y cajitas, después de reservar lo pendiente y lo variable.
+function formRepartir() {
+  const hoy = HOY(), q = C.periodo(hoy, cfgP()), r = C.reporteQuincena(S, q);
+  const liq = cuentasActivas(a => C.LIQUIDAS.includes(a.type));
+  const libre = liq.reduce((s, a) => s + C.saldoLibre(S, a.id), 0);
+  const variable = Math.max(0, r.topes.hormiga - r.porGrupo.hormiga) + Math.max(0, r.topes.salida - r.porGrupo.salida);
+  const porAsignar = libre - r.pendSale - variable;
+  const envs = S.envelopes.filter(e => !e.archivada && acc(e.accountId) && !acc(e.accountId).archivada);
+  const ah = acc(S.settings.ahorroCuenta);
+  const fila = (id, nombre, sug, nota) => `<div class="row"><label for="${id}" style="margin:0;flex:1;color:var(--txt);font-size:16px">${esc(nombre)}${nota ? `<br><span class="muted">${nota}</span>` : ''}</label><input id="${id}" data-rep inputmode="decimal" style="width:120px" value="${sug > 0 ? (sug / 100).toFixed(2) : ''}" placeholder="0"></div>`;
+  const d = abrir(`<form id="fr2" novalidate><h2 id="dlgTitle" style="margin-top:0">Reparte tu ${nomP()}</h2>
+    <div class="row"><span>Dinero libre hoy</span><b>${$$(libre)}</b></div>
+    <div class="row"><span>Pagos pendientes de ${esteP()}</span><span class="neg">−${$$(r.pendSale)}</span></div>
+    <div class="row"><span>Lo que te queda de hormiga y salidas</span><span class="neg">−${$$(variable)}</span></div>
+    <div class="row"><b>Por asignar</b><b class="${porAsignar < 0 ? 'neg' : 'pos'}">${$$(porAsignar)}</b></div>
+    ${porAsignar <= 0 ? `<p class="alert warn" style="margin-top:10px">No hay dinero por asignar: lo libre ya está comprometido en pagos y gasto del día a día.</p>` : ''}
+    <h3 style="margin-top:14px">¿A dónde va?</h3>
+    ${liq.length > 1 ? `<label for="rsrc">Sale de</label><select id="rsrc">${liq.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select>` : ''}
+    ${ah ? fila('rah', `Ahorro en ${ah.name}`, Math.min(sugerenciaAhorro(q), Math.max(0, porAsignar)), `Págate primero ${S.settings.savPct}%`) : `<p class="muted">Elige tu cuenta de ahorro en Más para apartar tu Págate primero desde aquí.</p>`}
+    ${envs.map(e => fila('re_' + e.id, e.name, 0, `${$$(C.saldoCajita(S, e.id))}${e.meta ? ` de ${$$(e.meta.monto)} · sugerido ${$$(C.aporteSugerido(S, e, hoy))}` : ''} · ${esc(acc(e.accountId).name)}`)).join('') || '<p class="muted">Crea cajitas en Cuentas para apartar renta, escuela o metas.</p>'}
+    <div class="row"><b>Queda sin asignar</b><b id="rresto"></b></div>
+    <p class="err" id="err" role="alert"></p>
+    <div class="actions"><button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Repartir</button></div></form>`);
+  const total = () => [...d.querySelectorAll('[data-rep]')].reduce((s, i) => s + (C.toCents(i.value) || 0), 0);
+  const pinta = () => { const x = porAsignar - total(); $('#rresto', d).textContent = $$(x); $('#rresto', d).className = x < 0 ? 'neg' : ''; };
+  d.querySelectorAll('[data-rep]').forEach(i => i.addEventListener('input', pinta)); pinta();
+  $('#fr2', d).addEventListener('submit', ev => {
+    ev.preventDefault();
+    intentar(() => {
+      const src = $('#rsrc', d)?.value ?? liq[0]?.id, txs = [];
+      const monto = id => { const raw = $('#' + CSS.escape(id), d)?.value.trim(); if (!raw) return 0; const c = C.toCents(raw); if (!(c >= 0)) throw new Error('Revisa los montos.'); return c; };
+      if (ah && monto('rah')) txs.push({ kind: 'transfer', from: src, to: ah.id, amount: monto('rah'), date: hoy, note: 'Págate primero' });
+      for (const e of envs) { const m = monto('re_' + e.id); if (m) txs.push({ kind: 'transfer', from: src, to: e.accountId, envTo: e.id, amount: m, date: hoy, note: `Apartar a ${e.name}` }); }
+      if (!txs.length) throw new Error('Escribe al menos un monto.');
+      set(C.agregarVarios(S, txs), `${txs.length} apartado${txs.length > 1 ? 's' : ''} registrado${txs.length > 1 ? 's' : ''}`); d.close();
     }, $('#err', d));
   });
 }
@@ -747,7 +817,9 @@ const ACC = {
   nuevaCuenta: ({ name, type }) => formCuenta(null, { name, type }),
   editarCuenta: ({ id }) => formCuenta(acc(id)),
   conciliar: ({ id }) => formConciliar(acc(id)),
-  nuevaCajita: ({ id }) => { const n = prompt('Nombre de la cajita (ej. Navidad, Renta, Escuela)'); if (n) intentar(() => set(C.agregarCajita(S, { name: n, accountId: id }), 'Cajita creada')); },
+  nuevaCajita: ({ id }) => formCajita(null, id),
+  repartir: () => formRepartir(),
+  buscar: (_, el) => { buscaMov = el.value.trim().toLowerCase(); render(); },
   cajita: ({ id }) => formCajita(S.envelopes.find(e => e.id === id)),
   registrarProg: ({ id, f }) => {
     const s = S.schedules.find(x => x.id === id);
@@ -762,7 +834,7 @@ const ACC = {
   guardarAjustes: () => intentar(() => {
     const h = C.toCents($('#th').value), sl = C.toCents($('#ts').value), sp = Number($('#sp').value);
     if (!(h >= 0) || !(sl >= 0) || !(sp >= 0 && sp <= 80)) throw new Error('Revisa los topes y el porcentaje.');
-    set({ ...S, settings: { ...S.settings, topes: { hormiga: h, salida: sl }, savPct: sp, ahorroCuenta: $('#sa').value || null } }, 'Ajustes guardados');
+    set({ ...S, settings: { ...S.settings, topes: { hormiga: h, salida: sl }, acumularTopes: $('#ac').checked, savPct: sp, ahorroCuenta: $('#sa').value || null } }, 'Ajustes guardados');
   }),
   grupoCat: ({ id }, el) => set({ ...S, cats: S.cats.map(c => (c.id === id ? { ...c, grupo: el.value } : c)) }),
   nuevaCat: () => {

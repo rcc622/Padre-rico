@@ -63,3 +63,12 @@ Auditoría UX/UI con sondas (390×844, 6 pantallas + formulario): contraste 0 fa
 | Botones de 36–40 px | Mínimo 44 px. |
 
 Pendiente para multiusuario: moneda configurable, pago catorcenal, renombrar/borrar categorías, SMTP propio en Supabase (el correo integrado limita los enlaces por hora), aviso de privacidad.
+
+## Ideas adaptadas de Actual Budget (29-nov-2026)
+
+- **Reparte tu periodo**: dinero libre − pagos pendientes − tope variable restante = por asignar; se reparte a ahorro y cajitas en un paso (`formRepartir`).
+- **Cajitas con meta y fecha** (`aporteSugerido`): cuánto apartar por periodo.
+- **Topes acumulables** (`settings.acumularTopes`): sobrante o exceso pasa al siguiente periodo, con límite de un tope.
+- **Categoría automática** por concepto (`categoriaPorConcepto`) y autocompletado nativo con `<datalist>`.
+- **Búsqueda** en Movimientos; sirve para #etiquetas escritas en el concepto.
+- Además: editar el saldo inicial y eliminar cuentas recién creadas (`editarSaldoInicial`, `borrarCuenta`).

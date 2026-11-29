@@ -13,20 +13,28 @@ const base = () => {
 };
 const id = (S, name) => S.accounts.find(a => a.name === name).id;
 
-test('quincenas: bordes del 15, 29, 30 y febrero', () => {
-  const k = f => C.quincena(f);
-  assert.deepEqual(k('2026-11-29'), { key: '2026-11-2da', tipo: '2da', start: '2026-11-15', end: '2026-11-29' });
-  assert.deepEqual(k('2026-11-30'), { key: '2026-11-1ra', tipo: '1ra', start: '2026-11-30', end: '2026-12-14' });
-  assert.equal(k('2026-12-14').key, '2026-11-1ra');
-  assert.equal(k('2026-12-01').key, '2026-11-1ra');
-  assert.equal(k('2027-01-31').key, '2027-01-1ra');
-  assert.deepEqual(k('2027-02-27'), { key: '2027-02-2da', tipo: '2da', start: '2027-02-15', end: '2027-02-27' });
-  assert.equal(k('2027-02-28').start, '2027-02-28');
-  assert.equal(k('2026-12-31').key, '2026-12-1ra');
-  assert.equal(k('2027-01-05').key, '2026-12-1ra');
-  // Cubren todos los días sin huecos ni traslapes durante un año.
-  let q = k('2026-11-15');
-  for (let i = 0; i < 24; i++) { const s = C.quincenaSig(q); assert.equal(s.start, C.addDays(q.end, 1)); q = s; }
+test('periodos: quincenal 15/30, 1/16, mensual y semanal', () => {
+  const k = (f, cfg) => { const q = C.periodo(f, cfg); return [q.start, q.end]; };
+  assert.deepEqual(k('2026-11-29'), ['2026-11-15', '2026-11-29']);
+  assert.deepEqual(k('2026-11-30'), ['2026-11-30', '2026-12-14']);
+  assert.deepEqual(k('2026-12-14'), ['2026-11-30', '2026-12-14']);
+  assert.deepEqual(k('2027-01-31'), ['2027-01-30', '2027-02-14']);
+  assert.deepEqual(k('2027-02-27'), ['2027-02-15', '2027-02-27']);
+  assert.deepEqual(k('2027-02-28'), ['2027-02-28', '2027-03-14']);
+  assert.deepEqual(k('2027-01-05'), ['2026-12-30', '2027-01-14']);
+  assert.deepEqual(k('2027-02-20', { dias: [1, 16] }), ['2027-02-16', '2027-02-28']);
+  assert.deepEqual(k('2027-03-01', { dias: [1, 16] }), ['2027-03-01', '2027-03-15']);
+  assert.deepEqual(k('2026-12-31', { dias: [1] }), ['2026-12-01', '2026-12-31']);
+  assert.deepEqual(k('2027-02-10', { dias: [31] }), ['2027-01-31', '2027-02-27']);
+  assert.deepEqual(k('2026-11-29', { semana: 5 }), ['2026-11-27', '2026-12-03']); // viernes a jueves
+  assert.deepEqual(k('2026-11-27', { semana: 5 }), ['2026-11-27', '2026-12-03']);
+  // Sin huecos ni traslapes durante un año, en todas las configuraciones.
+  for (const cfg of [{ dias: [15, 30] }, { dias: [1, 16] }, { dias: [1] }, { dias: [31] }, { dias: [10, 25] }, { semana: 1 }]) {
+    let q = C.periodo('2026-11-15', cfg);
+    for (let i = 0; i < 60; i++) { const s = C.periodoSig(q, cfg); assert.equal(s.start, C.addDays(q.end, 1)); assert.deepEqual(C.periodoAnt(s, cfg), q); q = s; }
+  }
+  assert.deepEqual(C.validarPeriodo({ dias: [30, 15, 15] }), { dias: [15, 30] });
+  assert.throws(() => C.validarPeriodo({ dias: [0, 40] }), /días de pago/);
 });
 
 test('montos en centavos', () => {

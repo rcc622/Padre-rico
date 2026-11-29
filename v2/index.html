@@ -7,7 +7,8 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
-<title>Padre Rico v2</title>
+<title>Padre Rico</title>
+<meta name="description" content="Controla tu dinero por periodo de pago: cuentas, deudas, compras a meses, ahorro y conciliación con tu banco.">
 <style>
 :root{
   --bg:#F5F2EC;--bg2:#EDE9E0;--card:#fff;--border:#DDD8CE;
@@ -40,14 +41,14 @@ h3{font-size:15px;margin-bottom:6px}
 button,.btn{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--sage);background:var(--sage);color:#fff;cursor:pointer}
 button.ghost{background:transparent;color:var(--sage)}
 button.danger{background:transparent;color:var(--terra);border-color:var(--terra)}
-button.small{min-height:36px;padding:0 12px;font-size:14px}
+button.small{min-height:44px;padding:0 12px;font-size:14px}
 button:disabled{opacity:.5}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
 label{display:block;font-size:14px;color:var(--txt2);margin:10px 0 4px}
 input,select,textarea{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;color:var(--txt)}
 textarea{min-height:120px;font-family:ui-monospace,monospace;font-size:13px}
 .seg{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
-.seg button{flex:1 1 auto;background:#fff;color:var(--txt);border-color:var(--border);min-height:40px;font-size:14px}
+.seg button{flex:1 1 auto;background:#fff;color:var(--txt);border-color:var(--border);min-height:44px;font-size:14px}
 .seg button[aria-pressed=true]{background:var(--sage);color:#fff;border-color:var(--sage)}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .actions>*{flex:1}
@@ -73,7 +74,7 @@ details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;f
 </style>
 </head>
 <body>
-<header class="top"><h1>PADRE RICO <small class="muted">v2</small></h1><span id="salud" class="pill"></span></header>
+<header class="top"><h1>PADRE RICO</h1><span id="salud" class="pill"></span></header>
 <main id="app" tabindex="-1"></main>
 <button class="fab" id="fab" aria-label="Registrar movimiento">+</button>
 <nav class="tabs" aria-label="Secciones">
@@ -216,7 +217,21 @@ const $$ = C.fmt;
 const HOY = () => C.hoy();
 const fFecha = f => new Date(f + 'T12:00:00').toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' });
 const fCorta = f => new Date(f + 'T12:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
-const tituloQ = q => `${q.tipo === '1ra' ? '1ra' : '2da'} quincena · ${fCorta(q.start)} – ${fCorta(q.end)}`;
+const tituloQ = q => `${fCorta(q.start)} – ${fCorta(q.end)}`;
+// Periodo de pago del usuario (quincenal, mensual, semanal…) y cómo nombrarlo.
+const cfgP = () => S.settings.periodo ?? C.PERIODO_DEF;
+const nomP = () => (cfgP().semana != null ? 'semana' : cfgP().dias.length === 1 ? 'mes' : cfgP().dias.length === 2 ? 'quincena' : 'periodo');
+const esteP = () => (['mes', 'periodo'].includes(nomP()) ? 'este ' : 'esta ') + nomP();
+const DOW = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+function campoPeriodo() {
+  const c = cfgP(), d = String(c.dias);
+  const k = c.semana != null ? 'sem' : ['15,30', '1,16'].includes(d) ? d : c.dias.length === 1 ? 'mes' : 'otro';
+  const o = (v, n) => `<option value="${v}" ${v === k ? 'selected' : ''}>${n}</option>`;
+  return `<label for="pp">¿Cada cuándo te pagan?</label><select id="pp" data-a="setPeriodo">${o('15,30', 'Quincenal (días 15 y 30)')}${o('1,16', 'Quincenal (días 1 y 16)')}${o('mes', 'Mensual')}${o('sem', 'Semanal')}${o('otro', 'Otros días del mes')}</select>`
+    + (k === 'mes' ? `<label for="pd1">Día del mes en que te pagan</label><input id="pd1" type="number" min="1" max="31" value="${c.dias[0]}" data-a="setPeriodo">` : '')
+    + (k === 'sem' ? `<label for="pw">Día de la semana en que te pagan</label><select id="pw" data-a="setPeriodo">${DOW.map((n, i) => `<option value="${i}" ${i === c.semana ? 'selected' : ''}>${n}</option>`).join('')}</select>` : '')
+    + (k === 'otro' ? `<label for="po">Días de pago, separados por coma</label><input id="po" inputmode="numeric" value="${d}" data-a="setPeriodo">` : '');
+}
 const cat = id => S.cats.find(c => c.id === id);
 const acc = id => C.cuenta(S, id);
 const cuentasActivas = (filtro = () => true) => S.accounts.filter(a => !a.archivada && filtro(a));
@@ -236,7 +251,7 @@ function abrir(html, alAbrir) {
 
 // ---------- navegación ----------
 let tab = localStorage.getItem('pr2_tab') || 'inicio';
-let qSel = C.quincena(HOY());
+let qSel = C.periodo(HOY(), cfgP());
 document.querySelectorAll('nav.tabs button').forEach(b => b.addEventListener('click', () => { tab = b.dataset.tab; localStorage.setItem('pr2_tab', tab); render(); $('#app').focus(); }));
 $('#fab').addEventListener('click', () => formMov());
 
@@ -260,18 +275,19 @@ function enlazar(root) {
 
 // ---------- arranque ----------
 const PLANTILLAS = [
-  ['Débito (nómina)', 'debito'], ['Efectivo', 'efectivo'], ['Nu', 'ahorro'], ['Revolut', 'ahorro'], ['IBKR', 'inversion'],
-  ['Tarjeta de crédito', 'tdc'], ['Kueski', 'deuda'], ['Mercado Libre', 'deuda'], ['Mercado Pago', 'deuda'],
+  ['Cuenta de nómina', 'debito'], ['Efectivo', 'efectivo'], ['Ahorro', 'ahorro'], ['Inversión', 'inversion'],
+  ['Tarjeta de crédito', 'tdc'], ['Préstamo o compras a meses', 'deuda'], ['Alguien me debe', 'porCobrar'],
 ];
 function vArranque() {
-  return `<h2>Empecemos</h2>
-  <div class="card"><p>Captura el <b>saldo real de hoy</b> de cada cuenta, tal como lo ves en la app de tu banco. En tarjetas y deudas pon <b>lo que debes</b>.</p>
-  <p class="muted" style="margin-top:8px">Desde aquí todo se calcula solo. Tu historial viejo lo puedes importar después (Más → Importar) sin que afecte saldos.</p></div>
-  <div class="card"><label for="fIni">Fecha de arranque</label><input id="fIni" type="date" value="${HOY()}">
-  <h3 style="margin-top:14px">Agrega tus cuentas</h3>
+  return `<h2>Bienvenido</h2>
+  <div class="card"><p>Padre Rico te dice <b>cuánto dinero tienes de verdad</b> cada ${nomP()}: lo que entra, lo que sale, lo que debes y lo que ya apartaste.</p>
+  <p class="muted" style="margin-top:8px">Tus datos se guardan en este dispositivo. Si quieres, después los respaldas en la nube con tu correo (Más → Sincronización).</p></div>
+  <div class="card"><h3>1 · Tu periodo de pago</h3>${campoPeriodo()}</div>
+  <div class="card"><h3>2 · Tus cuentas</h3><p class="muted">Agrega cada cuenta con el <b>saldo real de hoy</b>, como lo ves en la app de tu banco. En tarjetas y deudas pon <b>lo que debes</b>. Puedes ponerles el nombre que quieras.</p>
+  <label for="fIni">Fecha de los saldos</label><input id="fIni" type="date" value="${HOY()}">
   <div class="seg">${PLANTILLAS.map(([n, t]) => `<button class="small" data-a="nuevaCuenta" data-name="${esc(n)}" data-type="${t}">+ ${esc(n)}</button>`).join('')}</div>
   <button class="ghost" data-a="nuevaCuenta" style="width:100%;margin-top:8px">+ Otra cuenta</button></div>
-  ${S.accounts.length ? `<div class="card"><h3>Cuentas capturadas</h3>${S.accounts.map(a => `<div class="row"><span>${esc(a.name)} <span class="pill">${esc(C.ACC_TYPES[a.type])}</span></span><b>${$$(C.saldo(S, a.id))}</b></div>`).join('')}
+  ${S.accounts.length ? `<div class="card"><h3>3 · Revisa y empieza</h3>${S.accounts.map(a => `<div class="row"><span>${esc(a.name)} <span class="pill">${esc(C.ACC_TYPES[a.type])}</span></span><b>${$$(C.saldo(S, a.id))}</b></div>`).join('')}
     <p class="muted" style="margin-top:8px">Patrimonio: ${$$(C.patrimonio(S))}. Si algo está mal, edítalo después en Cuentas → Conciliar.</p>
     <div class="actions"><button data-a="listo">Listo, empezar</button></div></div>` : ''}`;
 }
@@ -296,23 +312,23 @@ function vInicio(avisos) {
   return `
   ${avisos.map(a => `<div class="alert" role="alert">${esc(a)}</div>`).join('')}
   <div class="row" style="margin:4px 0 8px">
-    <button class="ghost small" data-a="qnaMover" data-d="-1" aria-label="Quincena anterior">‹</button>
+    <button class="ghost small" data-a="qnaMover" data-d="-1" aria-label="Periodo anterior">‹</button>
     <b style="text-align:center;flex:1">${tituloQ(q)}</b>
-    <button class="ghost small" data-a="qnaMover" data-d="1" aria-label="Quincena siguiente">›</button>
+    <button class="ghost small" data-a="qnaMover" data-d="1" aria-label="Periodo siguiente">›</button>
   </div>
   <div class="grid2">
     <div class="card"><div class="muted">${esActual ? 'Disponible hoy' : 'Cierre'}</div><div class="big ${r.cierre < 0 ? 'neg' : ''}">${$$(r.cierre)}</div><div class="muted">débito + efectivo</div></div>
     <div class="card"><div class="muted">Cierre proyectado</div><div class="big ${rFin.proyeccion < 0 ? 'neg' : 'pos'}">${$$(rFin.proyeccion)}</div><div class="muted">si pagas lo pendiente</div></div>
   </div>
   ${pagate > 0 ? `<div class="card"><div class="row"><span>💰 <b>Págate primero:</b> aparta ${$$(pagate)} (${S.settings.savPct}%)</span><button class="small" data-a="pagate" data-m="${pagate}">Apartar</button></div></div>` : ''}
-  <h2>Pendiente esta quincena</h2>
+  <h2>Pendiente ${esteP()}</h2>
   <div class="card">${rFin.pendientes.length ? rFin.pendientes.map(p => `
     <div class="row"><span>${p.fecha < hoy ? '<span class="pill bad">vencido</span> ' : ''}${esc(p.prog.name)}<br><span class="muted">${fFecha(p.fecha)}</span></span>
     <span style="text-align:right"><b class="${p.prog.kind === 'ingreso' ? 'pos' : ''}">${$$(p.monto, { signo: p.prog.kind === 'ingreso' })}</b><br>
     <button class="small ghost" data-a="registrarProg" data-id="${p.prog.id}" data-f="${p.fecha}">Registrar</button></span></div>`).join('') : '<p class="muted">Nada pendiente. 🎉</p>'}</div>
   <h2>Topes</h2>
   <div class="card">${barra('hormiga', tp.hormiga)}${barra('salida', tp.salida)}
-    <p class="muted" style="margin-top:8px">Incluye compras con tarjeta y a meses.${r.credito ? ` A crédito esta quincena: ${$$(r.credito)}.` : ''}</p></div>
+    <p class="muted" style="margin-top:8px">Incluye compras con tarjeta y a meses.${r.credito ? ` A crédito ${esteP()}: ${$$(r.credito)}.` : ''}</p></div>
   ${tdcs.map(t => { const e = C.estadoTDC(S, t.id, corte); return `
   <div class="card"><h3>💳 ${esc(t.name)}</h3>
     <div class="row"><span>Debes hoy</span><b>${$$(e.deudaHoy)}</b></div>
@@ -347,9 +363,9 @@ function vMovs() {
   lista.slice(0, 400).forEach(t => (porDia[t.date] ??= []).push(t));
   return `
   <div class="seg" role="group" aria-label="Filtro">
-    ${[['qna', 'Esta quincena'], ['todos', 'Todos'], ['hist', 'Historial importado']].map(([k, n]) => `<button aria-pressed="${filtroMov === k}" data-a="filtroMov" data-k="${k}">${n}</button>`).join('')}
+    ${[['qna', esteP().replace(/^e/, 'E')], ['todos', 'Todos'], ['hist', 'Historial importado']].map(([k, n]) => `<button aria-pressed="${filtroMov === k}" data-a="filtroMov" data-k="${k}">${n}</button>`).join('')}
   </div>
-  ${filtroMov === 'qna' ? `<div class="row"><button class="ghost small" data-a="qnaMover" data-d="-1" aria-label="Quincena anterior">‹</button><b>${tituloQ(q)}</b><button class="ghost small" data-a="qnaMover" data-d="1" aria-label="Quincena siguiente">›</button></div>` : ''}
+  ${filtroMov === 'qna' ? `<div class="row"><button class="ghost small" data-a="qnaMover" data-d="-1" aria-label="Periodo anterior">‹</button><b>${tituloQ(q)}</b><button class="ghost small" data-a="qnaMover" data-d="1" aria-label="Periodo siguiente">›</button></div>` : ''}
   ${Object.entries(porDia).map(([d, ts]) => `<h2>${fFecha(d)}</h2><div class="card" style="padding:4px 12px">${ts.map(filaTx).join('')}</div>`).join('') || '<div class="card muted">Sin movimientos.</div>'}
   ${lista.length > 400 ? `<p class="muted">Mostrando 400 de ${lista.length}.</p>` : ''}`;
 }
@@ -383,7 +399,7 @@ function formMov(tx = null, pre = {}) {
       const es = S.envelopes.filter(e => e.accountId === cuentaId && !e.archivada);
       return es.length ? `<label for="${id}">${lbl}</label><select id="${id}"><option value="">Saldo libre</option>${es.map(e => `<option value="${e.id}" ${e.id === val ? 'selected' : ''}>${esc(e.name)} (${$$(C.saldoCajita(S, e.id))})</option>`).join('')}</select>` : '';
     };
-    const monto = `<label for="m">Monto (MXN)</label><input id="m" inputmode="decimal" autocomplete="off" required value="${v.amount ? (v.amount / 100).toFixed(2) : ''}" placeholder="0.00">`;
+    const monto = `<label for="m">Monto</label><input id="m" inputmode="decimal" autocomplete="off" required value="${v.amount ? (v.amount / 100).toFixed(2) : ''}" placeholder="0.00">`;
     const fecha = `<label for="f">Fecha</label><input id="f" type="date" required value="${v.date}">`;
     const nota = `<label for="n">Concepto</label><input id="n" maxlength="120" value="${esc(v.note)}" placeholder="Opcional">`;
     const noLiab = a => !C.esPasivo(a);
@@ -392,12 +408,12 @@ function formMov(tx = null, pre = {}) {
     if (tipo === 'ingreso') h += `<label for="it">Tipo de ingreso</label><select id="it">${Object.entries(C.INCOME_TYPES).map(([k, n]) => `<option value="${k}" ${k === v.incomeType ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <p class="muted">¿Te regresaron dinero que prestaste, un préstamo o un reembolso? Usa "Mover / pagar" o "Reembolso": no es ingreso.</p>` + sel('to', 'Entra a', s => opcCuentas(s, noLiab), v.to);
     if (tipo === 'transfer') h += sel('fr', 'Sale de', s => opcCuentas(s), v.from) + `<div id="cj"></div>` + sel('to', 'Entra a', s => opcCuentas(s), v.to) + `<div id="cj2"></div>
-      <p class="muted">Ejemplos: pagar tarjeta (Débito → Tarjeta), apartar ahorro (Débito → Nu), pedir préstamo (Kueski → Débito), prestar (Débito → Viri).</p>`;
+      <p class="muted">Ejemplos: pagar la tarjeta (Nómina → Tarjeta), apartar ahorro (Nómina → Ahorro), recibir un préstamo (Préstamo → Nómina), prestarle a alguien (Nómina → Alguien me debe).</p>`;
     if (tipo === 'reembolso') h += sel('to', 'Te lo regresan a', s => opcCuentas(s), v.to) + sel('c', 'Categoría del gasto original', opcCats, v.cat, false);
     if (tipo === 'msi') h += `<label for="cu">Número de pagos</label><input id="cu" type="number" min="1" max="48" value="2" inputmode="numeric">`
-      + sel('fr', 'Cuenta de la deuda (Kueski, ML, MP, Visa MSI…)', s => opcCuentas(s, a => a.type === 'deuda'), v.from)
+      + sel('fr', 'Cuenta de la deuda (tienda, financiera, "Tarjeta MSI"…)', s => opcCuentas(s, a => a.type === 'deuda'), v.from)
       + sel('pg', 'Pagas las cuotas desde', s => opcCuentas(s, a => a.type !== 'porCobrar' && a.type !== 'deuda'), '')
-      + `<p class="muted">¿Meses sin intereses con tarjeta? Crea una cuenta tipo Deuda "Visa MSI" y elige pagar desde la tarjeta: así cada mes solo se carga la cuota.</p>`
+      + `<p class="muted">¿Meses sin intereses con tarjeta? Crea una cuenta tipo Deuda "Tarjeta MSI" y elige pagar desde la tarjeta: así cada mes solo se carga la cuota.</p>`
       + sel('c', 'Categoría', opcCats, v.cat)
       + `<label for="pc">Primer pago</label><input id="pc" type="date" value="${C.addDays(HOY(), 15)}">
          <label for="fq">Frecuencia</label><select id="fq"><option value="mensual">Mensual</option><option value="quincenal">Quincenal (15 y 30)</option></select>`;
@@ -473,8 +489,13 @@ function chk(n, i, a) {
 }
 function vPlan() {
   const p = S.plan;
-  if (!p) return `<h2>Plan de acción</h2><div class="card"><p>Pega el bloque JSON <code>padreRicoPlan</code> que te da Claude.</p>
-    <label for="pj">JSON del plan</label><textarea id="pj"></textarea><p class="err" id="perr" role="alert"></p>
+  if (!p) return `<h2>Plan de acción</h2>
+    <div class="card"><p>Un plan es una lista de acciones por ${nomP()} para tapar fugas, salir de deudas y ahorrar. Lo arma una IA con tus números y aquí le das seguimiento.</p>
+    <h3 style="margin-top:12px">1 · Copia tu resumen</h3><p class="muted">Incluye saldos, deudas, gastos y pagos programados. No incluye tu nombre ni tu correo.</p>
+    <div class="actions"><button data-a="copiarResumen">Copiar resumen para la IA</button></div>
+    <h3 style="margin-top:14px">2 · Pégalo en tu asistente de IA</h3><p class="muted">Claude, ChatGPT, Gemini u otro. Te responde con un bloque de código.</p>
+    <h3 style="margin-top:14px">3 · Pega aquí su respuesta</h3>
+    <label for="pj">Bloque JSON del plan</label><textarea id="pj"></textarea><p class="err" id="perr" role="alert"></p>
     <div class="actions"><button data-a="importarPlan">Importar plan</button></div></div>`;
   const acc = p.quincenas.flatMap(q => q.acciones), hechas = acc.filter(a => a.done).length;
   const hoy = HOY();
@@ -487,6 +508,41 @@ function vPlan() {
     <p class="muted">${fCorta(q.inicio)} – ${fCorta(q.fin)}</p>${q.acciones.map((a, i) => chk(q.n, i, a)).join('')}</details>`).join('')}`;
 }
 
+// Resumen + instrucciones para que cualquier asistente de IA devuelva un plan importable.
+function resumenIA() {
+  const cfg = cfgP(), hoy = HOY(), p = v => v / 100;
+  const periodos = [];
+  for (let q = C.periodo(hoy, cfg), i = 0; i < 4 && q.end >= (S.settings.inicio ?? ''); q = C.periodoAnt(q, cfg), i++) {
+    const r = C.reporteQuincena(S, q, hoy < q.end ? hoy : q.end);
+    periodos.push({ inicio: q.start, fin: q.end, saldoInicial: p(r.inicio), entradas: p(r.entradas), salidas: p(r.salidas), saldoFinal: p(r.cierre), gastoEsencial: p(r.porGrupo.esencial), gastoHormiga: p(r.porGrupo.hormiga), gastoSalidas: p(r.porGrupo.salida), compradoACredito: p(r.credito), detalle: Object.fromEntries(Object.entries(r.lineas).map(([k, l]) => [k, p(l.entra - l.sale)])) });
+  }
+  const desde = C.addDays(hoy, -90), porCat = {};
+  for (const t of S.txs) if (t.kind === 'gasto' && t.date >= desde) porCat[cat(t.cat)?.name ?? 'Otro'] = (porCat[cat(t.cat)?.name ?? 'Otro'] ?? 0) + t.amount;
+  const proximos = [];
+  for (let q = C.periodoSig(C.periodo(hoy, cfg), cfg), i = 0; i < 8; q = C.periodoSig(q, cfg), i++) proximos.push({ inicio: q.start, fin: q.end });
+  const datos = {
+    hoy, periodoDePago: cfg, ahorroMetaPct: S.settings.savPct, topesPorPeriodo: { hormiga: p(S.settings.topes.hormiga), salidas: p(S.settings.topes.salida) },
+    cuentas: cuentasActivas().map(a => ({ nombre: a.name, tipo: C.ACC_TYPES[a.type], saldo: p(C.saldo(S, a.id)), ...(a.limit ? { limite: p(a.limit) } : {}) })),
+    cajitas: S.envelopes.filter(e => !e.archivada).map(e => ({ nombre: e.name, saldo: p(C.saldoCajita(S, e.id)) })),
+    patrimonio: p(C.patrimonio(S)),
+    programados: S.schedules.filter(s => !s.pausado).map(s => ({ nombre: s.name, tipo: s.kind, monto: p(s.amount), frecuencia: s.freq, dias: s.days, inicio: s.start, pagos: s.count, hacia: acc(s.to)?.name })),
+    pendientesProximos60Dias: C.pendientes(S, hoy, C.addDays(hoy, 60)).map(x => ({ fecha: x.fecha, nombre: x.prog.name, tipo: x.prog.kind, monto: p(x.monto) })),
+    periodosRecientes: periodos, gastoPorCategoriaUltimos90Dias: Object.fromEntries(Object.entries(porCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, p(v)])),
+    proximosPeriodos: proximos,
+  };
+  return `Actúa como asesor de finanzas personales (págate primero, tapa gastos hormiga, fondo de emergencia, elimina deudas, construye activos). Abajo van mis datos REALES en JSON. Los saldos negativos son deudas. Las transferencias entre mis cuentas no son ingreso ni gasto.
+
+Dame: 1) diagnóstico directo con mis números, 2) mis 3 fugas principales y cómo reducirlas, 3) orden para pagar deudas, 4) cuánto apartar por periodo, 5) plan de acción por periodo.
+
+Planea solo con ingresos programados; no cuentes ingresos extra que no estén en mis datos. Usa las fechas de "proximosPeriodos" tal cual.
+
+Cierra tu respuesta con UN bloque de código JSON válido con este esquema exacto (montos en números sin símbolos, máximo 6 acciones por periodo):
+{"padreRicoPlan":1,"severidad":"leve|moderado|critico","horizonteQnas":6,"savPct":10,"presupuestoInnecesarios":700,"estrategiaDeuda":"nieve|avalancha","ahorrosSugeridos":[{"nombre":"Fondo de emergencia","monto":500}],"resumen":"idea central en una línea","quincenas":[{"n":1,"titulo":"tema sin fechas","inicio":"AAAA-MM-DD","fin":"AAAA-MM-DD","acciones":[{"t":"acción concreta y medible","monto":1200,"done":false}]}]}
+
+MIS DATOS:
+${JSON.stringify(datos)}`;
+}
+
 // ---------- más ----------
 function vMas() {
   const t = S.settings.topes;
@@ -494,8 +550,8 @@ function vMas() {
   <div class="card">${S.schedules.length ? S.schedules.map(s => `<div class="row"><span>${esc(s.name)}<br><span class="muted">${s.freq === 'unico' ? fCorta(s.start) : s.freq === 'semanal' ? 'semanal' : 'días ' + (s.days ?? []).join(', ')}${s.count ? ` · ${s.count} pagos` : ''}${s.pausado ? ' · <span class="pill">pausado</span>' : ''}</span></span>
     <span>${$$(s.amount)} <button class="small ghost" data-a="editarProg" data-id="${s.id}" aria-label="Editar ${esc(s.name)}">Editar</button></span></div>`).join('') : '<p class="muted">Renta, escuela, servicios, salario, bono… todo lo que se repite.</p>'}
     <button class="ghost" data-a="nuevoProg" style="width:100%;margin-top:8px">+ Agregar pago programado</button></div>
-  <h2>Topes por quincena</h2>
-  <div class="card"><div class="grid2"><div><label for="th">Hormiga</label><input id="th" inputmode="decimal" value="${t.hormiga / 100}"></div><div><label for="ts">Salidas</label><input id="ts" inputmode="decimal" value="${t.salida / 100}"></div></div>
+  <h2>Periodo, topes y ahorro</h2>
+  <div class="card">${campoPeriodo()}<p class="muted" style="margin-top:10px">Topes por ${nomP()}. <b>Hormiga</b>: gastos chicos del día a día (tienda, café, antojos). <b>Salidas</b>: paseos, restaurantes y compras de impulso.</p><div class="grid2"><div><label for="th">Hormiga</label><input id="th" inputmode="decimal" value="${t.hormiga / 100}"></div><div><label for="ts">Salidas</label><input id="ts" inputmode="decimal" value="${t.salida / 100}"></div></div>
     <label for="sp">Págate primero (% de salario y bono)</label><input id="sp" type="number" min="0" max="80" value="${S.settings.savPct}">
     <label for="sa">Cuenta de ahorro para Págate primero</label><select id="sa"><option value="">—</option>${opcCuentas(S.settings.ahorroCuenta, a => ['ahorro', 'inversion'].includes(a.type))}</select>
     <div class="actions"><button data-a="guardarAjustes">Guardar</button></div></div>
@@ -507,13 +563,12 @@ function vMas() {
     ${ses ? `<div class="actions"><button data-a="syncAhora">Sincronizar ahora</button><button class="ghost" data-a="salir">Cerrar sesión</button></div>`
       : `<label for="se">Tu correo</label><input id="se" type="email" autocomplete="email" placeholder="tu@correo.com">
          <div class="actions"><button data-a="entrar">Enviarme enlace para entrar</button></div>
-         <p class="muted" style="margin-top:8px">Te llega un correo; ábrelo en este mismo dispositivo. Sin contraseña.</p>`}</div>
+         <p class="muted" style="margin-top:8px">Te llega un correo con un enlace. Ábrelo en este mismo dispositivo y navegador. Sin contraseña. Solo tú puedes ver tus datos.</p>`}</div>
   <h2>Respaldo</h2>
   <div class="card"><p class="muted">Descárgalo de vez en cuando, aunque tengas la nube.</p>
     <div class="actions"><button data-a="exportar">Descargar respaldo</button><label class="btn ghost" style="display:flex;align-items:center;justify-content:center;margin:0;color:var(--sage);background:transparent">Restaurar<input type="file" accept="application/json" data-a="importar" class="sr"></label></div></div>
-  <h2>Importar historial de la app vieja</h2>
-  <div class="card"><p class="muted">Sube tu backup de Padre Rico (v1). Se importa tu bitácora diaria como <b>historial</b> para ver hábitos: no cambia ningún saldo.</p>
-    <label class="btn ghost" style="display:flex;align-items:center;justify-content:center;margin:10px 0 0;color:var(--sage);background:transparent">Elegir backup v1<input type="file" accept="application/json" data-a="importarV1" class="sr"></label></div>`;
+  <details class="card" style="margin-top:12px"><summary>Avanzado: importar de Padre Rico v1</summary><p class="muted">Sube un backup de la versión anterior. Tu bitácora diaria entra como <b>historial</b> para ver hábitos: no cambia ningún saldo.</p>
+    <label class="btn ghost" style="display:flex;align-items:center;justify-content:center;margin:10px 0 0;color:var(--sage);background:transparent">Elegir backup v1<input type="file" accept="application/json" data-a="importarV1" class="sr"></label></details>`;
 }
 
 // ---------- formularios auxiliares ----------
@@ -522,14 +577,14 @@ function formCuenta(a = null, pre = {}) {
   const d = abrir(`<form id="fc" novalidate><h2 id="dlgTitle" style="margin-top:0">${a ? 'Editar cuenta' : 'Nueva cuenta'}</h2>
     <label for="cn">Nombre</label><input id="cn" required value="${esc(v.name)}">
     <label for="ct">Tipo</label><select id="ct" ${a ? 'disabled' : ''}>${Object.entries(C.ACC_TYPES).map(([k, n]) => `<option value="${k}" ${k === v.type ? 'selected' : ''}>${n}</option>`).join('')}</select>
-    ${a ? '' : `<label for="cs" id="csl">Saldo real hoy (MXN)</label><input id="cs" inputmode="decimal" placeholder="0.00"><label for="cf">Fecha del saldo</label><input id="cf" type="date" value="${$('#fIni')?.value || HOY()}">`}
+    ${a ? '' : `<label for="cs" id="csl">Saldo real hoy</label><input id="cs" inputmode="decimal" placeholder="0.00"><label for="cf">Fecha del saldo</label><input id="cf" type="date" value="${$('#fIni')?.value || HOY()}">`}
     <div id="ctdc"><div class="grid2"><div><label for="cl">Límite</label><input id="cl" inputmode="decimal" value="${v.limit ? v.limit / 100 : ''}"></div><div><label for="cc">Día de corte</label><input id="cc" type="number" min="1" max="31" value="${v.corteDay ?? 30}"></div></div><label for="cd">Día límite de pago</label><input id="cd" type="number" min="1" max="31" value="${v.dueDay ?? 10}"></div>
     <p class="err" id="err" role="alert"></p>
     <div class="actions">${a ? '<button type="button" class="danger" id="arch">Archivar</button>' : ''}<button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Guardar</button></div></form>`);
   const ajusta = () => {
     const t = $('#ct', d).value;
     $('#ctdc', d).classList.toggle('hide', t !== 'tdc');
-    if ($('#csl', d)) $('#csl', d).textContent = C.esPasivo({ type: t }) ? 'Lo que debes hoy (MXN)' : 'Saldo real hoy (MXN)';
+    if ($('#csl', d)) $('#csl', d).textContent = C.esPasivo({ type: t }) ? 'Lo que debes hoy' : 'Saldo real hoy';
   };
   $('#ct', d).addEventListener('change', ajusta); ajusta();
   $('#arch', d)?.addEventListener('click', () => intentar(() => { set(C.archivarCuenta(S, a.id), 'Cuenta archivada'); d.close(); }, $('#err', d)));
@@ -553,7 +608,7 @@ function formProg(s = null) {
   const d = abrir(`<form id="fp" novalidate><h2 id="dlgTitle" style="margin-top:0">${s ? 'Editar' : 'Nuevo'} pago programado</h2>
     <label for="pn">Nombre</label><input id="pn" required value="${esc(v.name)}" placeholder="Renta, Salario, Colegio…">
     <label for="pk">Tipo</label><select id="pk"><option value="gasto" ${v.kind === 'gasto' ? 'selected' : ''}>Gasto</option><option value="ingreso" ${v.kind === 'ingreso' ? 'selected' : ''}>Ingreso</option><option value="transfer" ${v.kind === 'transfer' ? 'selected' : ''}>Pago a deuda / ahorro</option></select>
-    <label for="pm">Monto (MXN)</label><input id="pm" inputmode="decimal" value="${v.amount ? v.amount / 100 : ''}">
+    <label for="pm">Monto</label><input id="pm" inputmode="decimal" value="${v.amount ? v.amount / 100 : ''}">
     <div id="pcuentas"></div>
     <label for="pf">Frecuencia</label><select id="pf">${[['mensual', 'Mensual / quincenal (días del mes)'], ['semanal', 'Semanal'], ['unico', 'Una sola vez']].map(([k, n]) => `<option value="${k}" ${k === v.freq ? 'selected' : ''}>${n}</option>`).join('')}</select>
     <div id="pdias"><label for="pd">Días del mes (ej. 15 o 15,30)</label><input id="pd" inputmode="numeric" value="${(v.days ?? []).join(',')}"></div>
@@ -595,7 +650,7 @@ function formConciliar(a) {
   const d = abrir(`<form id="fcc" novalidate><h2 id="dlgTitle" style="margin-top:0">Conciliar ${esc(a.name)}</h2>
     <p>Abre la app de tu banco y escribe ${C.esPasivo(a) ? '<b>lo que debes</b>' : 'el <b>saldo real</b>'} a esta fecha.</p>
     <label for="rf">Fecha</label><input id="rf" type="date" value="${HOY()}">
-    <label for="rs">${C.esPasivo(a) ? 'Lo que debes según el banco' : 'Saldo real del banco'} (MXN)</label><input id="rs" inputmode="decimal" required>
+    <label for="rs">${C.esPasivo(a) ? 'Lo que debes según el banco' : 'Saldo real del banco'}</label><input id="rs" inputmode="decimal" required>
     <p class="muted" id="rcalc">La app calcula: ${$$(C.esPasivo(a) ? -calc : calc)}</p>
     <label for="rn">Nota del ajuste</label><input id="rn" placeholder="Ej. intereses, cargo que no anoté">
     <p class="err" id="err" role="alert"></p>
@@ -618,7 +673,7 @@ function formCajita(e) {
   const d = abrir(`<form id="fj" novalidate><h2 id="dlgTitle" style="margin-top:0">📦 ${esc(e.name)}</h2>
     <p>Tiene ${$$(C.saldoCajita(S, e.id))}. Libre en ${esc(acc(e.accountId).name)}: ${$$(C.saldoLibre(S, e.accountId))}.</p>
     <div class="seg" role="group" aria-label="Dirección"><button type="button" data-dir="in" aria-pressed="true">Apartar</button><button type="button" data-dir="out" aria-pressed="false">Regresar al saldo libre</button></div>
-    <label for="jm">Monto (MXN)</label><input id="jm" inputmode="decimal">
+    <label for="jm">Monto</label><input id="jm" inputmode="decimal">
     <p class="err" id="err" role="alert"></p>
     <div class="actions"><button type="button" class="danger" id="jdel">Borrar cajita</button><button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Mover</button></div></form>`);
   let dir = 'in';
@@ -667,7 +722,20 @@ const ACC = {
   salir: () => { if (confirm('¿Cerrar sesión? Tus datos se quedan en este dispositivo.')) { cerrarSesion(); render(); } },
   syncAhora: () => sincronizar(true),
   listo: () => set({ ...S, settings: { ...S.settings, listo: true } }, 'Listo. Registra tus pagos programados en Más.'),
-  qnaMover: ({ d }) => { qSel = d === '1' ? C.quincenaSig(qSel) : C.quincenaAnt(qSel); render(); },
+  qnaMover: ({ d }) => { qSel = d === '1' ? C.periodoSig(qSel, cfgP()) : C.periodoAnt(qSel, cfgP()); render(); },
+  setPeriodo: () => intentar(() => {
+    const k = $('#pp').value;
+    const cfg = k === 'sem' ? { semana: Number($('#pw')?.value ?? 5) }
+      : k === 'mes' ? { dias: [Number($('#pd1')?.value) || 1] }
+        : k === 'otro' ? { dias: ($('#po')?.value ?? '10,25').split(',').map(x => Number(x.trim())) }
+          : { dias: k.split(',').map(Number) };
+    S = { ...S, settings: { ...S.settings, periodo: C.validarPeriodo(cfg) } };
+    qSel = C.periodo(HOY(), cfgP()); guardar(); render();
+  }),
+  copiarResumen: async () => {
+    const txt = resumenIA();
+    try { await navigator.clipboard.writeText(txt); toast('Resumen copiado. Pégalo en tu asistente de IA.'); } catch { prompt('Copia el resumen:', txt); }
+  },
   filtroMov: ({ k }) => { filtroMov = k; render(); },
   verTx: ({ id }) => { const t = S.txs.find(x => String(x.id) === id); if (t?.kind === 'apertura' || t?.kind === 'ajuste') return toast('Los saldos iniciales y ajustes se corrigen con otro ajuste, no se editan.'); formMov(t); },
   nuevaCuenta: ({ name, type }) => formCuenta(null, { name, type }),

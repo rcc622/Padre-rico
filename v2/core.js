@@ -9,7 +9,7 @@
 
 export const ACC_TYPES = {
   debito: 'Débito', efectivo: 'Efectivo', ahorro: 'Ahorro', inversion: 'Inversión',
-  tdc: 'Tarjeta de crédito', deuda: 'Deuda / MSI', porCobrar: 'Por cobrar',
+  tdc: 'Tarjeta de crédito', deuda: 'Deuda / MSI', porCobrar: 'Me deben',
 };
 export const LIQUIDAS = ['debito', 'efectivo'];
 export const PASIVOS = ['tdc', 'deuda'];
@@ -46,30 +46,43 @@ export function hoy(now = new Date()) {
 const parts = s => s.split('-').map(Number);
 const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && addDays(s, 0) === s;
 
-// ---------- quincenas ----------
-// 2da de M: del 15 al día anterior al 30 (o al último día si el mes es corto).
-// 1ra de M: del 30 de M (o último día) al 14 de M+1.
-const inicio1ra = (y, m) => Math.min(30, lastDay(y, m));
-export function quincena(fecha) {
-  let [y, m, d] = parts(fecha);
-  if (d < 15) { m -= 1; if (m === 0) { m = 12; y -= 1; } d = 31; }
-  const b = inicio1ra(y, m);
-  if (d < b) {
-    return { key: `${y}-${pad(m)}-2da`, tipo: '2da', start: ymd(y, m, 15), end: ymd(y, m, b - 1) };
+// ---------- periodos de pago ----------
+// cfg.dias: días del mes en que arranca cada periodo. [15,30] quincenal clásico, [1,16] quincenal 1 y 16, [1] mensual.
+//   Un día mayor al último del mes se recorta (30 → 28 en febrero).
+// cfg.semana: 0-6 (domingo-sábado) para pago semanal; cada periodo arranca ese día.
+export const PERIODO_DEF = { dias: [15, 30] };
+const iniciosMes = (y, m, dias) => [...new Set(dias.map(d => Math.min(d, lastDay(y, m))))].sort((x, z) => x - z).map(d => ymd(y, m, d));
+export function periodo(fecha, cfg = PERIODO_DEF) {
+  if (Number.isInteger(cfg.semana)) {
+    const dow = new Date(fecha + 'T00:00:00Z').getUTCDay();
+    const start = addDays(fecha, -((dow - cfg.semana + 7) % 7));
+    return { key: start, start, end: addDays(start, 6) };
   }
-  const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
-  return { key: `${y}-${pad(m)}-1ra`, tipo: '1ra', start: ymd(y, m, b), end: ymd(ny, nm, 14) };
+  const [y, m] = parts(fecha);
+  const [py, pm] = m === 1 ? [y - 1, 12] : [y, m - 1];
+  const [ny, nm] = m === 12 ? [y + 1, 1] : [y, m + 1];
+  const inicios = [...iniciosMes(py, pm, cfg.dias), ...iniciosMes(y, m, cfg.dias), ...iniciosMes(ny, nm, cfg.dias)];
+  const i = inicios.findLastIndex(f => f <= fecha);
+  return { key: inicios[i], start: inicios[i], end: addDays(inicios[i + 1], -1) };
 }
-export const quincenaSig = q => quincena(addDays(q.end, 1));
-export const quincenaAnt = q => quincena(addDays(q.start, -1));
+export const quincena = periodo; // nombre histórico
+export const periodoSig = (q, cfg) => periodo(addDays(q.end, 1), cfg);
+export const periodoAnt = (q, cfg) => periodo(addDays(q.start, -1), cfg);
+export const quincenaSig = periodoSig, quincenaAnt = periodoAnt;
 export const dias = q => Math.round((Date.parse(q.end) - Date.parse(q.start)) / 864e5) + 1;
+export function validarPeriodo(cfg) {
+  if (Number.isInteger(cfg?.semana) && cfg.semana >= 0 && cfg.semana <= 6) return { semana: cfg.semana };
+  const d = [...new Set(cfg?.dias ?? [])].filter(x => Number.isInteger(x) && x >= 1 && x <= 31).sort((x, z) => x - z);
+  if (!d.length || d.length > 4) throw new Error('Elige de 1 a 4 días de pago al mes.');
+  return { dias: d };
+}
 
 // ---------- estado ----------
 export function nuevoEstado() {
   return {
     v: 1, accounts: [], envelopes: [], txs: [], schedules: [], recons: [],
     cats: CATS_BASE.map(c => ({ ...c })),
-    settings: { savPct: 12, topes: { hormiga: 70000, salida: 100000 }, topesPorQna: {}, ahorroCuenta: null, inicio: null },
+    settings: { savPct: 10, periodo: { ...PERIODO_DEF }, topes: { hormiga: 70000, salida: 100000 }, topesPorQna: {}, ahorroCuenta: null, inicio: null },
     plan: null,
   };
 }
@@ -82,7 +95,7 @@ export const CATS_BASE = [
   ['casa', '🏠', 'Cosas para casa', 'esencial'], ['ropa', '👕', 'Ropa', 'esencial'],
   ['viaticos', '💱', 'Viáticos', 'esencial'], ['fiesta', '🥳', 'Fiestas / Regalos', 'esencial'],
   ['suscripciones', '📺', 'Suscripciones', 'esencial'], ['comisiones', '🏦', 'Comisiones e intereses', 'esencial'],
-  ['oxxo', '🏪', 'Oxxo / Seven', 'hormiga'], ['cafe', '☕', 'Café', 'hormiga'],
+  ['oxxo', '🏪', 'Tienda de conveniencia', 'hormiga'], ['cafe', '☕', 'Café', 'hormiga'],
   ['bebidas', '🥤', 'Bebidas', 'hormiga'], ['antojo', '🍭', 'Antojo', 'hormiga'],
   ['comidaFuera', '🍕', 'Comida fuera', 'hormiga'], ['minisuper', '🛒', 'Minisuper', 'hormiga'],
   ['impulso', '⚡', 'Impulso', 'salida'], ['salida', '🎡', 'Salida / Paseo', 'salida'],

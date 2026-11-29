@@ -31,7 +31,7 @@ El usuario ha invertido mucho en cuadrar estos cálculos. Un error que descuadre
 
 - Núcleo en `v2/core.js` (funciones puras, sin DOM). UI en `v2/index.html`. Pruebas: `node --test v2/core.test.mjs`.
 - Fuente única de verdad: `S.txs`. **Nunca guardar saldos, arrastres ni contadores de cuotas**: se calculan.
-- Montos en centavos enteros. Fechas `YYYY-MM-DD` sin zona horaria. Quincena: `quincena(fecha)`.
+- Montos en centavos enteros. Fechas `YYYY-MM-DD` sin zona horaria. Periodo de pago configurable: `periodo(fecha, S.settings.periodo)` (`quincena` es alias).
 - Todo cambio pasa por `agregar/editar/borrar` (validan forma, cierre por conciliación y saldos no negativos).
 - localStorage usa prefijo `pr2_` (no chocar con `prv5_`/`prv6_` de v1, mismo origen). SW propio con scope `/v2/`.
 - Diseño y fallas de v1 que motivaron v2: `docs/v2-auditoria.md`.

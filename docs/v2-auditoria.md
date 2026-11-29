@@ -47,3 +47,19 @@ Pruebas: `node --test v2/core.test.mjs` (15 casos, incluye 500 movimientos aleat
 | 3 | Export "para la IA" (markdown + `analisisInput`) con números del núcleo nuevo; análisis de hábitos sobre historial + bitácora | Pendiente |
 | 4 | Horas extra (ganadas sin cobrar = ingreso programado), metas con fecha/objetivo sobre cajitas, proyección de quincenas futuras | Pendiente |
 | 5 | Retos, logros, rachas, simulador, inversiones en bolsa (precios = no flujo), divisas | Pendiente |
+
+## Apertura a más usuarios (29-nov-2026)
+
+Auditoría UX/UI con sondas (390×844, 6 pantallas + formulario): contraste 0 fallas de 299 pares medidos, 0 controles sin nombre accesible, 0 desbordes, foco 3px a 6.71:1 (SC 1.4.11 pide 3:1). Lo que las sondas no ven y sí bloqueaba a otros usuarios:
+
+| Hallazgo | Cambio |
+|---|---|
+| Quincena 30→14 / 15→29 fija en el código | `periodo(fecha, cfg)`: días de pago configurables (15/30, 1/16, mensual, otros) o semanal. Se elige al arrancar y en Más. |
+| Plantillas de cuentas con bancos personales (Nu, Revolut, IBKR, Kueski…) | Plantillas genéricas por tipo; el nombre es libre. |
+| Plan: estado vacío pedía "el JSON que te da Claude" sin decir cómo obtenerlo | Botón "Copiar resumen para la IA": datos + instrucciones + esquema, sirve con cualquier asistente. |
+| Ejemplos con nombres propios ("Viri", "Kueski") y "(MXN)" fijo | Textos genéricos. |
+| "Importar historial de la app vieja" visible para todos | Movido a "Avanzado". |
+| Arranque sin explicar qué hace la app ni dónde viven los datos | Bienvenida de 3 pasos con nota de privacidad. |
+| Botones de 36–40 px | Mínimo 44 px. |
+
+Pendiente para multiusuario: moneda configurable, pago catorcenal, renombrar/borrar categorías, SMTP propio en Supabase (el correo integrado limita los enlaces por hora), aviso de privacidad.

@@ -6,6 +6,8 @@ self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C
 self.addEventListener('activate',e=>e.waitUntil(Promise.all([self.clients.claim(),caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k))))])));
 self.addEventListener('fetch',e=>{
   const req=e.request;
+  // /v2/ tiene su propio service worker: no tocar sus páginas ni guardarlas en el cache de esta app.
+  if(new URL(req.url).pathname.includes('/v2/'))return;
   if(req.mode==='navigate'||req.destination==='document'){
     e.respondWith(fetch(req).then(r=>{const cp=r.clone();caches.open(C).then(c=>c.put('./',cp));return r;}).catch(()=>caches.match('./').then(r=>r||caches.match(req))));
   }else{

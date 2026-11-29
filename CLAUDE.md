@@ -26,3 +26,12 @@ El usuario ha invertido mucho en cuadrar estos cálculos. Un error que descuadre
 - Gastos mensual/bimestral sin `payDay` (`_expNoDay`): legacy mo/2 por quincena; el form ya exige día y Finanzas avisa para fijarlo.
 - `paidItems[ck][key].paidDate` / `schedDate`: fecha real del pago de un gasto fijo. Solo registro/display; no cambia ciclo ni monto.
 - Inversiones en bolsa = activo `kind:'bolsa'` (`invCardHTML`, `_invMarket`). Depósito/retiro = eventos `in`/`out` (flujo); compra/venta = `a.trades` (no flujo); precios = evento `adjust` con `mv:true` (no flujo, solo patrimonio); dividendo = `yield`.
+
+## v2 (carpeta `/v2`) — reglas distintas
+
+- Núcleo en `v2/core.js` (funciones puras, sin DOM). UI en `v2/index.html`. Pruebas: `node --test v2/core.test.mjs`.
+- Fuente única de verdad: `S.txs`. **Nunca guardar saldos, arrastres ni contadores de cuotas**: se calculan.
+- Montos en centavos enteros. Fechas `YYYY-MM-DD` sin zona horaria. Quincena: `quincena(fecha)`.
+- Todo cambio pasa por `agregar/editar/borrar` (validan forma, cierre por conciliación y saldos no negativos).
+- localStorage usa prefijo `pr2_` (no chocar con `prv5_`/`prv6_` de v1, mismo origen). SW propio con scope `/v2/`.
+- Diseño y fallas de v1 que motivaron v2: `docs/v2-auditoria.md`.

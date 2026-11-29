@@ -1,0 +1,498 @@
+// Padre Rico v2 — núcleo contable.
+// Reglas de diseño (ver docs/v2-auditoria.md):
+//  1. Una sola lista de movimientos (S.txs). Es la única fuente de verdad.
+//  2. Los saldos NUNCA se guardan: se calculan sumando movimientos.
+//  3. Todo monto es un entero en centavos. Nada de flotantes.
+//  4. La quincena es solo un rango de fechas; su saldo inicial es el saldo del día anterior.
+//  5. Conciliar fija un punto de control: no se puede editar lo anterior; se corrige con un ajuste de hoy.
+//  6. Lo programado (fijos, cuotas, ingresos esperados) no toca saldos hasta que se registra el pago.
+
+export const ACC_TYPES = {
+  debito: 'Débito', efectivo: 'Efectivo', ahorro: 'Ahorro', inversion: 'Inversión',
+  tdc: 'Tarjeta de crédito', deuda: 'Deuda / MSI', porCobrar: 'Por cobrar',
+};
+export const LIQUIDAS = ['debito', 'efectivo'];
+export const PASIVOS = ['tdc', 'deuda'];
+export const INCOME_TYPES = {
+  salario: 'Salario', bono: 'Bono fijo', horasExtra: 'Horas extra',
+  bonoVariable: 'Bono variable', proyecto: 'Proyecto / venta', otro: 'Otro ingreso',
+};
+// Solo estos cuentan como ingreso que se repite (promedios y proyecciones).
+export const INCOME_RECURRENTE = ['salario', 'bono', 'horasExtra'];
+export const GRUPOS = { esencial: 'Esencial', hormiga: 'Hormiga', salida: 'Salida' };
+
+// ---------- montos y fechas ----------
+export function toCents(v) {
+  const n = Number(String(v ?? '').replace(/[$,\s]/g, ''));
+  if (!Number.isFinite(n)) return NaN;
+  return Math.round(n * 100);
+}
+export function fmt(c, { signo = false } = {}) {
+  const abs = Math.abs(c) / 100;
+  const txt = abs.toLocaleString('es-MX', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
+  return (c < 0 ? '−' : signo && c > 0 ? '+' : '') + '$' + txt;
+}
+const pad = n => String(n).padStart(2, '0');
+export const ymd = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
+export const lastDay = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+export function addDays(s, n) {
+  const d = new Date(s + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+export function hoy(now = new Date()) {
+  return ymd(now.getFullYear(), now.getMonth() + 1, now.getDate());
+}
+const parts = s => s.split('-').map(Number);
+const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && addDays(s, 0) === s;
+
+// ---------- quincenas ----------
+// 2da de M: del 15 al día anterior al 30 (o al último día si el mes es corto).
+// 1ra de M: del 30 de M (o último día) al 14 de M+1.
+const inicio1ra = (y, m) => Math.min(30, lastDay(y, m));
+export function quincena(fecha) {
+  let [y, m, d] = parts(fecha);
+  if (d < 15) { m -= 1; if (m === 0) { m = 12; y -= 1; } d = 31; }
+  const b = inicio1ra(y, m);
+  if (d < b) {
+    return { key: `${y}-${pad(m)}-2da`, tipo: '2da', start: ymd(y, m, 15), end: ymd(y, m, b - 1) };
+  }
+  const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+  return { key: `${y}-${pad(m)}-1ra`, tipo: '1ra', start: ymd(y, m, b), end: ymd(ny, nm, 14) };
+}
+export const quincenaSig = q => quincena(addDays(q.end, 1));
+export const quincenaAnt = q => quincena(addDays(q.start, -1));
+export const dias = q => Math.round((Date.parse(q.end) - Date.parse(q.start)) / 864e5) + 1;
+
+// ---------- estado ----------
+export function nuevoEstado() {
+  return {
+    v: 1, accounts: [], envelopes: [], txs: [], schedules: [], recons: [],
+    cats: CATS_BASE.map(c => ({ ...c })),
+    settings: { savPct: 12, topes: { hormiga: 70000, salida: 100000 }, topesPorQna: {}, ahorroCuenta: null, inicio: null },
+    plan: null,
+  };
+}
+export const CATS_BASE = [
+  ['renta', '🏠', 'Renta / Hogar', 'esencial'], ['escuela', '🎒', 'Escuela', 'esencial'],
+  ['salud', '🩺', 'Salud', 'esencial'], ['gasolina', '⛽', 'Gasolina', 'esencial'],
+  ['super', '🛒', 'Súper', 'esencial'], ['servicios', '💡', 'Servicios', 'esencial'],
+  ['internet', '📶', 'Internet / Teléfono', 'esencial'], ['seguro', '🛡️', 'Seguro auto', 'esencial'],
+  ['carro', '🔧', 'Carro / Mecánico', 'esencial'], ['emergencia', '🚨', 'Emergencia', 'esencial'],
+  ['casa', '🏠', 'Cosas para casa', 'esencial'], ['ropa', '👕', 'Ropa', 'esencial'],
+  ['viaticos', '💱', 'Viáticos', 'esencial'], ['fiesta', '🥳', 'Fiestas / Regalos', 'esencial'],
+  ['suscripciones', '📺', 'Suscripciones', 'esencial'], ['comisiones', '🏦', 'Comisiones e intereses', 'esencial'],
+  ['oxxo', '🏪', 'Oxxo / Seven', 'hormiga'], ['cafe', '☕', 'Café', 'hormiga'],
+  ['bebidas', '🥤', 'Bebidas', 'hormiga'], ['antojo', '🍭', 'Antojo', 'hormiga'],
+  ['comidaFuera', '🍕', 'Comida fuera', 'hormiga'], ['minisuper', '🛒', 'Minisuper', 'hormiga'],
+  ['impulso', '⚡', 'Impulso', 'salida'], ['salida', '🎡', 'Salida / Paseo', 'salida'],
+  ['juegos', '🎮', 'Juegos y videojuegos', 'salida'], ['otro', '📦', 'Otro', 'esencial'],
+].map(([id, emoji, name, grupo]) => ({ id, emoji, name, grupo }));
+
+const uid = () => (globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36) + Math.random().toString(36).slice(2));
+const byId = (list, id) => list.find(x => x.id === id);
+export const cuenta = (S, id) => byId(S.accounts, id);
+export const esPasivo = a => PASIVOS.includes(a?.type);
+
+// ---------- saldos (siempre derivados) ----------
+// Un movimiento mueve `amount` de `from` a `to`. null = fuera de tus cuentas (el mundo).
+// Los movimientos de historial (hist) solo sirven para análisis: no tocan saldos.
+export function saldo(S, accId, hasta = '9999-12-31') {
+  let s = 0;
+  for (const t of S.txs) {
+    if (t.hist || t.date > hasta) continue;
+    if (t.to === accId) s += t.amount;
+    if (t.from === accId) s -= t.amount;
+  }
+  return s;
+}
+export function saldoCajita(S, envId, hasta = '9999-12-31') {
+  let s = 0;
+  for (const t of S.txs) {
+    if (t.hist || t.date > hasta) continue;
+    if (t.envTo === envId) s += t.amount;
+    if (t.envFrom === envId) s -= t.amount;
+  }
+  return s;
+}
+export function saldoLibre(S, accId, hasta) {
+  return saldo(S, accId, hasta) - S.envelopes.filter(e => e.accountId === accId)
+    .reduce((s, e) => s + saldoCajita(S, e.id, hasta), 0);
+}
+export function patrimonio(S, hasta) {
+  return S.accounts.reduce((s, a) => s + saldo(S, a.id, hasta), 0);
+}
+
+// ---------- validación ----------
+const REGLAS = {
+  apertura: { from: 'opt', to: 'opt', uno: true },
+  ajuste: { from: 'opt', to: 'opt', uno: true },
+  ingreso: { from: 'no', to: 'si' },
+  gasto: { from: 'si', to: 'no' },
+  reembolso: { from: 'no', to: 'si' },
+  transfer: { from: 'si', to: 'si' },
+};
+export const KINDS = Object.keys(REGLAS);
+
+function erroresForma(S, t) {
+  const e = [];
+  const r = REGLAS[t.kind];
+  if (!r) return [`Tipo de movimiento inválido: ${t.kind}`];
+  if (!Number.isInteger(t.amount) || t.amount <= 0) e.push('El monto debe ser mayor a 0.');
+  if (!isDate(t.date)) e.push('Fecha inválida.');
+  if (t.hist) return e; // historial: solo monto, fecha y categoría
+  for (const k of ['from', 'to']) {
+    if (r[k] === 'si' && !t[k]) e.push(k === 'from' ? 'Falta la cuenta de origen.' : 'Falta la cuenta destino.');
+    if (r[k] === 'no' && t[k]) e.push(`Un movimiento "${t.kind}" no lleva cuenta ${k === 'from' ? 'de origen' : 'destino'}.`);
+    if (t[k] && !cuenta(S, t[k])) e.push('Cuenta inexistente.');
+  }
+  if (r.uno && !!t.from === !!t.to) e.push('Un ajuste o apertura lleva exactamente una cuenta.');
+  if (t.kind === 'transfer' && t.from === t.to && (t.envFrom ?? null) === (t.envTo ?? null)) e.push('Origen y destino son iguales.');
+  if (t.kind === 'gasto' && !byId(S.cats, t.cat)) e.push('Elige una categoría.');
+  if (t.kind === 'ingreso' && !INCOME_TYPES[t.incomeType]) e.push('Elige el tipo de ingreso.');
+  if (t.envFrom && byId(S.envelopes, t.envFrom)?.accountId !== t.from) e.push('La cajita de origen no pertenece a esa cuenta.');
+  if (t.envTo && byId(S.envelopes, t.envTo)?.accountId !== t.to) e.push('La cajita destino no pertenece a esa cuenta.');
+  return e;
+}
+
+// Fecha hasta la que una cuenta está cerrada por conciliación.
+export function cerradoHasta(S, accId) {
+  return S.recons.filter(r => r.accountId === accId).reduce((m, r) => (r.date > m ? r.date : m), '');
+}
+function erroresCierre(S, t) {
+  if (t.hist) return [];
+  return [t.from, t.to].filter(Boolean).filter(id => t.date <= cerradoHasta(S, id))
+    .map(id => `${cuenta(S, id)?.name} está conciliada hasta ${cerradoHasta(S, id)}. Registra la corrección con fecha posterior.`);
+}
+
+// Recorre el historial completo y revisa que nada quede en negativo donde no puede.
+export function erroresSaldos(S) {
+  const e = [];
+  const txs = S.txs.filter(t => !t.hist).sort((a, b) => a.date.localeCompare(b.date));
+  const acc = new Map(), env = new Map();
+  const fechas = [...new Set(txs.map(t => t.date))];
+  let i = 0;
+  for (const f of fechas) {
+    for (; i < txs.length && txs[i].date === f; i++) {
+      const t = txs[i];
+      if (t.to) acc.set(t.to, (acc.get(t.to) ?? 0) + t.amount);
+      if (t.from) acc.set(t.from, (acc.get(t.from) ?? 0) - t.amount);
+      if (t.envTo) env.set(t.envTo, (env.get(t.envTo) ?? 0) + t.amount);
+      if (t.envFrom) env.set(t.envFrom, (env.get(t.envFrom) ?? 0) - t.amount);
+    }
+    // Se revisa al cierre del día: dentro del mismo día el orden de captura no importa.
+    for (const [id, s] of acc) {
+      const a = cuenta(S, id);
+      if (s < 0 && a && !esPasivo(a)) e.push(`${a.name} quedaría en ${fmt(s)} el ${f}.`);
+    }
+    for (const [id, s] of env) if (s < 0) e.push(`La cajita ${byId(S.envelopes, id)?.name} quedaría en ${fmt(s)} el ${f}.`);
+    if (e.length) break;
+  }
+  return e;
+}
+
+// Aplica un cambio solo si el estado resultante es válido. Nunca deja el estado a medias.
+function commit(S, nuevo, tocados) {
+  const e = [...tocados.flatMap(t => [...erroresForma(nuevo, t), ...erroresCierre(S, t)])];
+  if (!e.length) e.push(...erroresSaldos(nuevo));
+  if (e.length) { const err = new Error(e[0]); err.errores = e; throw err; }
+  return nuevo;
+}
+export function agregar(S, t) {
+  const tx = { id: uid(), ...t };
+  return commit(S, { ...S, txs: [...S.txs, tx] }, [tx]);
+}
+export function agregarVarios(S, lista) {
+  const txs = lista.map(t => ({ id: uid(), ...t }));
+  return commit(S, { ...S, txs: [...S.txs, ...txs] }, txs);
+}
+export function editar(S, id, cambios) {
+  const viejo = byId(S.txs, id);
+  if (!viejo) throw new Error('Movimiento no encontrado.');
+  const nuevoTx = { ...viejo, ...cambios, id };
+  // El original también debe estar fuera del periodo cerrado.
+  const e = erroresCierre(S, viejo);
+  if (e.length) { const err = new Error(e[0]); err.errores = e; throw err; }
+  return commit(S, { ...S, txs: S.txs.map(t => (t.id === id ? nuevoTx : t)) }, [nuevoTx]);
+}
+export function borrar(S, id) {
+  const viejo = byId(S.txs, id);
+  if (!viejo) return S;
+  const e = erroresCierre(S, viejo);
+  if (e.length) { const err = new Error(e[0]); err.errores = e; throw err; }
+  const nuevo = { ...S, txs: S.txs.filter(t => t.id !== id) };
+  const e2 = erroresSaldos(nuevo);
+  if (e2.length) { const err = new Error('No se puede borrar: ' + e2[0]); err.errores = e2; throw err; }
+  return nuevo;
+}
+
+// ---------- cuentas y cajitas ----------
+export function agregarCuenta(S, { name, type, saldoInicial = 0, fecha, ...extra }) {
+  if (!name?.trim()) throw new Error('Ponle nombre a la cuenta.');
+  if (!ACC_TYPES[type]) throw new Error('Tipo de cuenta inválido.');
+  const a = { id: uid(), name: name.trim(), type, ...extra };
+  let N = { ...S, accounts: [...S.accounts, a] };
+  if (saldoInicial) {
+    // En pasivos el saldo inicial es lo que debes: entra como negativo.
+    const deuda = esPasivo(a) ? saldoInicial > 0 : saldoInicial < 0;
+    N = agregar(N, { kind: 'apertura', date: fecha, amount: Math.abs(saldoInicial), [deuda ? 'from' : 'to']: a.id, note: 'Saldo inicial' });
+  }
+  return N;
+}
+export function agregarCajita(S, { name, accountId, meta = null }) {
+  if (!name?.trim()) throw new Error('Ponle nombre a la cajita.');
+  const a = cuenta(S, accountId);
+  if (!a || esPasivo(a)) throw new Error('Una cajita vive dentro de una cuenta de débito, efectivo o ahorro.');
+  return { ...S, envelopes: [...S.envelopes, { id: uid(), name: name.trim(), accountId, meta }] };
+}
+
+export function borrarCajita(S, id) {
+  if (saldoCajita(S, id)) throw new Error('Vacía la cajita antes de borrarla (regresa su dinero a la cuenta).');
+  if (S.txs.some(t => t.envFrom === id || t.envTo === id)) return { ...S, envelopes: S.envelopes.map(e => (e.id === id ? { ...e, archivada: true } : e)) };
+  return { ...S, envelopes: S.envelopes.filter(e => e.id !== id) };
+}
+export function archivarCuenta(S, id) {
+  if (saldo(S, id)) throw new Error('Solo puedes archivar una cuenta en $0.');
+  return { ...S, accounts: S.accounts.map(a => (a.id === id ? { ...a, archivada: true } : a)) };
+}
+
+// ---------- conciliación ----------
+// Compara el saldo calculado con el real del banco. Si difieren, crea un ajuste visible y cierra la cuenta a esa fecha.
+export function conciliar(S, accId, fecha, saldoReal, nota = '') {
+  if (!Number.isInteger(saldoReal)) throw new Error('Saldo real inválido.');
+  if (fecha <= cerradoHasta(S, accId)) throw new Error('Esa fecha ya está conciliada.');
+  const calc = saldo(S, accId, fecha);
+  const dif = saldoReal - calc;
+  let N = S;
+  if (dif) N = agregar(N, { kind: 'ajuste', date: fecha, amount: Math.abs(dif), [dif > 0 ? 'to' : 'from']: accId, note: nota || 'Ajuste de conciliación' });
+  N = { ...N, recons: [...N.recons, { id: uid(), accountId: accId, date: fecha, saldo: saldoReal, calculado: calc }] };
+  return { S: N, diferencia: dif };
+}
+
+// ---------- programados: fijos, cuotas e ingresos esperados ----------
+// freq: 'unico' (fecha start) | 'mensual' (days: [d1, d2…], 30 se recorta en meses cortos) | 'semanal' (cada 7 días desde start)
+export function ocurrencias(s, desde, hasta) {
+  const out = [];
+  const tope = s.end && s.end < hasta ? s.end : hasta;
+  const push = f => { if (f >= s.start && f <= tope) out.push(f); };
+  let n = 0; // las cuotas se cuentan desde el inicio, no desde la ventana
+  const total = s.count ?? Infinity;
+  if (s.freq === 'unico') { if (s.start >= desde && s.start <= tope) out.push(s.start); return out; }
+  if (s.freq === 'semanal') {
+    for (let f = s.start; f <= tope && n < total; f = addDays(f, 7), n++) if (f >= desde) out.push(f);
+    return out;
+  }
+  let [y, m] = parts(s.start);
+  const days = [...(s.days ?? [parts(s.start)[2]])].sort((a, b) => a - b);
+  while (ymd(y, m, 1) <= tope && n < total) {
+    for (const d of days) {
+      const f = ymd(y, m, Math.min(d, lastDay(y, m)));
+      if (f < s.start || n >= total) continue;
+      n++;
+      if (f >= desde) push(f);
+    }
+    if (++m === 13) { m = 1; y++; }
+  }
+  return out;
+}
+export const refProg = (s, fecha) => `${s.id}@${fecha}`;
+export function pendientes(S, desde, hasta) {
+  const pagados = new Set(S.txs.filter(t => t.schedRef).map(t => t.schedRef));
+  return S.schedules.filter(s => !s.pausado).flatMap(s => ocurrencias(s, desde, hasta)
+    .filter(f => !pagados.has(refProg(s, f)))
+    .map(f => ({ prog: s, fecha: f, ref: refProg(s, f), monto: montoSugerido(S, s) })))
+    .filter(p => p.monto > 0)
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+// Para cuotas: nunca sugerir más de lo que todavía debes (la última cuota sale exacta).
+export function montoSugerido(S, s) {
+  const dest = s.to && cuenta(S, s.to);
+  if (s.kind === 'transfer' && esPasivo(dest)) return Math.min(s.amount, Math.max(0, -saldo(S, dest.id)));
+  return s.amount;
+}
+export function registrarProgramado(S, s, fecha, { monto, fechaPago, from } = {}) {
+  const base = { kind: s.kind, amount: monto ?? montoSugerido(S, s), date: fechaPago ?? fecha, schedRef: refProg(s, fecha), note: s.name };
+  if (s.kind === 'gasto') Object.assign(base, { from: from ?? s.from, cat: s.cat });
+  if (s.kind === 'ingreso') Object.assign(base, { to: s.to, incomeType: s.incomeType });
+  if (s.kind === 'transfer') Object.assign(base, { from: from ?? s.from, to: s.to });
+  return agregar(S, base);
+}
+export function agregarProgramado(S, p) {
+  if (!p.name?.trim()) throw new Error('Ponle nombre.');
+  if (!Number.isInteger(p.amount) || p.amount <= 0) throw new Error('Monto inválido.');
+  if (!isDate(p.start)) throw new Error('Fecha de inicio inválida.');
+  if (!['unico', 'mensual', 'semanal'].includes(p.freq)) throw new Error('Frecuencia inválida.');
+  return { ...S, schedules: [...S.schedules, { id: uid(), ...p }] };
+}
+export function editarProgramado(S, id, cambios) {
+  return { ...S, schedules: S.schedules.map(s => (s.id === id ? { ...s, ...cambios, id } : s)) };
+}
+// Borrar un programado no toca los pagos ya registrados (esos son movimientos reales).
+export const borrarProgramado = (S, id) => ({ ...S, schedules: S.schedules.filter(s => s.id !== id) });
+
+// Compra a meses: el gasto completo entra a la cuenta de deuda (o tarjeta) y se programan las cuotas.
+export function compraMSI(S, { nombre, total, cuotas, cuentaDeuda, cuentaPago, cat, fechaCompra, primeraCuota, days }) {
+  if (!(cuotas >= 1)) throw new Error('Número de cuotas inválido.');
+  // Con tarjeta el banco solo carga la cuota de cada mes: se modela como una cuenta "Visa MSI" que paga desde la tarjeta.
+  if (cuenta(S, cuentaDeuda)?.type !== 'deuda') throw new Error('Elige una cuenta tipo Deuda / MSI. Para meses con tarjeta crea una (ej. "Visa MSI") y paga las cuotas desde la tarjeta.');
+  let N = agregarProgramado(S, {
+    name: nombre, kind: 'transfer', from: cuentaPago, to: cuentaDeuda, amount: Math.ceil(total / cuotas),
+    freq: 'mensual', days: days ?? [parts(primeraCuota)[2]], start: primeraCuota, count: cuotas,
+  });
+  const progId = N.schedules.at(-1).id;
+  return agregar(N, { kind: 'gasto', from: cuentaDeuda, amount: total, cat, date: fechaCompra, note: nombre, progId });
+}
+// Cancelación: el comercio regresa el gasto a la cuenta de deuda. Si ya habías pagado cuotas,
+// queda saldo a favor; cuando te lo devuelvan al banco se registra como transferencia deuda → banco.
+export function cancelarCompra(S, { gastoId, fecha, monto }) {
+  const g = byId(S.txs, gastoId);
+  if (!g || g.kind !== 'gasto') throw new Error('Compra no encontrada.');
+  let N = agregar(S, { kind: 'reembolso', to: g.from, amount: monto ?? g.amount, cat: g.cat, date: fecha, note: `Cancelación: ${g.note ?? ''}`.trim(), cancela: g.id });
+  // Las cuotas que faltaban dejan de esperarse.
+  if (g.progId) N = { ...N, schedules: N.schedules.map(s => (s.id === g.progId ? { ...s, pausado: true, cancelado: fecha } : s)) };
+  return N;
+}
+
+// ---------- tarjeta de crédito ----------
+export function corteAnterior(tdc, fecha) {
+  let [y, m, d] = parts(fecha);
+  const cd = m => Math.min(tdc.corteDay, lastDay(y, m));
+  if (d <= cd(m)) { m -= 1; if (m === 0) { m = 12; y -= 1; } }
+  return ymd(y, m, cd(m));
+}
+export function estadoTDC(S, tdcId, fecha) {
+  const tdc = cuenta(S, tdcId);
+  const corte = corteAnterior(tdc, fecha);
+  const alCorte = Math.max(0, -saldo(S, tdcId, corte));
+  const pagadoDesde = S.txs.filter(t => !t.hist && t.to === tdcId && t.date > corte && t.date <= fecha)
+    .reduce((s, t) => s + t.amount, 0);
+  const [y, m] = parts(corte);
+  const lim = tdc.dueDay ?? 10;
+  const limite = m === 12 ? ymd(y + 1, 1, lim) : ymd(y, m + 1, Math.min(lim, lastDay(y, m + 1)));
+  const [py, pm] = m === 12 ? [y + 1, 1] : [y, m + 1];
+  const proxCorte = ymd(py, pm, Math.min(tdc.corteDay, lastDay(py, pm)));
+  const [ly, lm] = pm === 12 ? [py + 1, 1] : [py, pm + 1];
+  return {
+    corte, limite, alCorte, pagadoDesde, proxCorte, proxLimite: ymd(ly, lm, Math.min(lim, lastDay(ly, lm))),
+    // Lo que se va a cobrar en el próximo corte si no pagas antes.
+    proxCobro: Math.max(0, -saldo(S, tdcId, fecha)) - Math.max(0, alCorte - pagadoDesde),
+    paraNoIntereses: Math.max(0, alCorte - pagadoDesde),
+    deudaHoy: Math.max(0, -saldo(S, tdcId, fecha)),
+    uso: tdc.limit ? Math.max(0, -saldo(S, tdcId, fecha)) / tdc.limit : null,
+  };
+}
+
+// ---------- reporte de quincena ----------
+export function topes(S, q) {
+  return { ...S.settings.topes, ...(S.settings.topesPorQna?.[q.key] ?? {}) };
+}
+export function reporteQuincena(S, q, corte = q.end) {
+  const fin = corte < q.end ? corte : q.end;
+  const liq = new Set(S.accounts.filter(a => LIQUIDAS.includes(a.type)).map(a => a.id));
+  const enRango = t => !t.hist && t.date >= q.start && t.date <= fin;
+  // Los saldos iniciales capturados dentro de la quincena cuentan como saldo de arranque, no como entrada.
+  const aperturas = S.txs.filter(t => enRango(t) && t.kind === 'apertura');
+  const inicio = [...liq].reduce((s, id) => s + saldo(S, id, addDays(q.start, -1)), 0)
+    + aperturas.reduce((s, t) => s + (liq.has(t.to) ? t.amount : 0) - (liq.has(t.from) ? t.amount : 0), 0);
+  const cierre = [...liq].reduce((s, id) => s + saldo(S, id, fin), 0);
+  const lineas = {}; // concepto → {entra, sale}
+  const suma = (k, campo, v) => { (lineas[k] ??= { entra: 0, sale: 0 })[campo] += v; };
+  const tipoDe = id => cuenta(S, id)?.type;
+  for (const t of S.txs.filter(enRango)) {
+    if (t.kind === 'apertura') continue;
+    const entra = t.to && liq.has(t.to), sale = t.from && liq.has(t.from);
+    if (entra && sale) continue; // movimiento entre tus propias cuentas líquidas
+    if (entra) {
+      const k = t.kind === 'ingreso' ? `Ingreso · ${INCOME_TYPES[t.incomeType]}`
+        : t.kind === 'transfer' ? ({ ahorro: 'Retiro de ahorro', inversion: 'Retiro de inversión', deuda: 'Préstamo recibido', tdc: 'Saldo a favor de tarjeta', porCobrar: 'Te pagaron lo que prestaste' }[tipoDe(t.from)])
+          : t.kind === 'reembolso' ? 'Reembolsos' : 'Ajuste de conciliación';
+      suma(k, 'entra', t.amount);
+    }
+    if (sale) {
+      const k = t.kind === 'gasto' ? 'Gastos'
+        : t.kind === 'transfer' ? ({ ahorro: 'Ahorro apartado', inversion: 'Inversión', deuda: 'Pago de deudas', tdc: 'Pago de tarjeta', porCobrar: 'Préstamos que diste' }[tipoDe(t.to)])
+          : 'Ajuste de conciliación';
+      suma(k, 'sale', t.amount);
+    }
+  }
+  const entradas = Object.values(lineas).reduce((s, l) => s + l.entra, 0);
+  const salidas = Object.values(lineas).reduce((s, l) => s + l.sale, 0);
+  // Gastos por grupo, pagados con cualquier cuenta (incluye tarjeta y MSI), menos reembolsos.
+  const grupoDe = id => byId(S.cats, id)?.grupo ?? 'esencial';
+  const porGrupo = { esencial: 0, hormiga: 0, salida: 0 };
+  const porCat = {};
+  for (const t of S.txs.filter(enRango)) {
+    if (t.kind !== 'gasto' && !(t.kind === 'reembolso' && t.cat)) continue;
+    const v = t.kind === 'gasto' ? t.amount : -t.amount;
+    porGrupo[grupoDe(t.cat)] += v;
+    porCat[t.cat] = (porCat[t.cat] ?? 0) + v;
+  }
+  const credito = S.txs.filter(t => enRango(t) && t.kind === 'gasto' && esPasivo(cuenta(S, t.from))).reduce((s, t) => s + t.amount, 0);
+  const pend = pendientes(S, q.start, q.end);
+  const tocaLiq = p => liq.has(p.prog.from) || liq.has(p.prog.to);
+  const pendSale = pend.filter(p => liq.has(p.prog.from)).reduce((s, p) => s + p.monto, 0);
+  const pendEntra = pend.filter(p => liq.has(p.prog.to) && !liq.has(p.prog.from)).reduce((s, p) => s + p.monto, 0);
+  return {
+    q, inicio, cierre, entradas, salidas, lineas, porGrupo, porCat, credito,
+    pendientes: pend.filter(tocaLiq), pendSale, pendEntra,
+    proyeccion: cierre + pendEntra - pendSale,
+    cuadra: inicio + entradas - salidas === cierre,
+    topes: topes(S, q),
+  };
+}
+
+// Promedio mensual de ingreso recurrente (excluye reembolsos, préstamos, cobranzas y proyectos).
+export function ingresoRecurrente(S, desde, hasta) {
+  const meses = Math.max(1, (Date.parse(hasta) - Date.parse(desde)) / (864e5 * 30.4));
+  const tot = {};
+  for (const t of S.txs) {
+    if (t.kind !== 'ingreso' || t.hist || t.date < desde || t.date > hasta) continue;
+    tot[t.incomeType] = (tot[t.incomeType] ?? 0) + t.amount;
+  }
+  return Object.fromEntries(Object.entries(tot).map(([k, v]) => [k, Math.round(v / meses)]));
+}
+
+// ---------- chequeos de salud (se corren al abrir la app) ----------
+export function chequeos(S) {
+  const avisos = [...erroresSaldos(S)];
+  const ids = new Set(S.accounts.map(a => a.id));
+  for (const t of S.txs) {
+    if (t.hist) continue;
+    if ((t.from && !ids.has(t.from)) || (t.to && !ids.has(t.to))) avisos.push(`Movimiento ${t.date} apunta a una cuenta que ya no existe.`);
+  }
+  const vistos = new Map();
+  for (const t of S.txs) {
+    if (!t.schedRef) continue;
+    if (vistos.has(t.schedRef)) avisos.push(`El pago programado ${t.note ?? ''} del ${t.schedRef.split('@')[1]} está registrado dos veces.`);
+    vistos.set(t.schedRef, t.id);
+  }
+  for (const a of S.accounts.filter(a => a.type === 'tdc' && a.limit)) {
+    const u = -saldo(S, a.id) / a.limit;
+    if (u > 0.9) avisos.push(`${a.name}: usas el ${Math.round(u * 100)}% de tu límite.`);
+  }
+  return avisos;
+}
+
+// ---------- plan de acción importado (JSON padreRicoPlan) ----------
+export function importarPlan(json) {
+  const p = typeof json === 'string' ? JSON.parse(json) : json;
+  if (p?.padreRicoPlan !== 1 || !Array.isArray(p.quincenas)) throw new Error('No es un bloque padreRicoPlan válido.');
+  for (const q of p.quincenas) {
+    if (!isDate(q.inicio) || !isDate(q.fin) || !Array.isArray(q.acciones)) throw new Error(`Quincena ${q.n} incompleta.`);
+    for (const a of q.acciones) if (typeof a.t !== 'string') throw new Error(`Acción sin texto en quincena ${q.n}.`);
+  }
+  return {
+    ...p,
+    quincenas: p.quincenas.map(q => ({ ...q, acciones: q.acciones.map(a => ({ t: a.t, monto: Number.isFinite(a.monto) ? a.monto : null, done: !!a.done })) })),
+  };
+}
+
+// ---------- respaldo ----------
+export function validarRespaldo(S) {
+  if (!S || S.v !== 1 || !Array.isArray(S.txs) || !Array.isArray(S.accounts)) throw new Error('El archivo no es un respaldo de Padre Rico v2.');
+  for (const t of S.txs) {
+    const e = erroresForma(S, t);
+    if (e.length) throw new Error(`Movimiento ${t.date}: ${e[0]}`);
+  }
+  return S;
+}

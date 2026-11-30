@@ -163,6 +163,7 @@ function erroresForma(S, t) {
   if (t.kind === 'transfer' && t.from === t.to && (t.envFrom ?? null) === (t.envTo ?? null)) e.push('Origen y destino son iguales.');
   if (t.kind === 'gasto' && !byId(S.cats, t.cat)) e.push('Elige una categoría.');
   if (t.kind === 'ingreso' && !INCOME_TYPES[t.incomeType]) e.push('Elige el tipo de ingreso.');
+  if (t.parcial && !(t.kind === 'ingreso' && t.schedRef)) e.push('Solo un ingreso programado puede registrarse por partes.');
   if (t.envFrom && byId(S.envelopes, t.envFrom)?.accountId !== t.from) e.push('La cajita de origen no pertenece a esa cuenta.');
   if (t.envTo && byId(S.envelopes, t.envTo)?.accountId !== t.to) e.push('La cajita destino no pertenece a esa cuenta.');
   return e;
@@ -371,13 +372,36 @@ export function ocurrencias(s, desde, hasta) {
   return out;
 }
 export const refProg = (s, fecha) => `${s.id}@${fecha}`;
+// Un ingreso programado puede llegar por partes (una parte a débito, otra a nómina, a distintas horas):
+// cada parte es un movimiento con `parcial: true` y el mismo schedRef. La ocurrencia sigue pendiente por
+// lo que falta hasta que las partes suman lo esperado o se registra un movimiento no parcial (lo cierra).
+export function recibidoParcial(S, ref) {
+  let parcial = 0, cerrado = false;
+  for (const t of S.txs) if (t.schedRef === ref) { if (t.parcial) parcial += t.amount; else cerrado = true; }
+  return { parcial, cerrado };
+}
 export function pendientes(S, desde, hasta) {
-  const pagados = new Set(S.txs.filter(t => t.schedRef).map(t => t.schedRef));
+  const porRef = new Map();
+  for (const t of S.txs) {
+    if (!t.schedRef) continue;
+    const r = porRef.get(t.schedRef) ?? { parcial: 0, cerrado: false };
+    if (t.parcial) r.parcial += t.amount; else r.cerrado = true;
+    porRef.set(t.schedRef, r);
+  }
   return S.schedules.filter(s => !s.pausado).flatMap(s => ocurrencias(s, desde, hasta)
-    .filter(f => !pagados.has(refProg(s, f)))
-    .map(f => ({ prog: s, fecha: f, ref: refProg(s, f), monto: montoSugerido(S, s) })))
+    .filter(f => !porRef.get(refProg(s, f))?.cerrado)
+    .map(f => {
+      const esperado = montoSugerido(S, s), recibido = porRef.get(refProg(s, f))?.parcial ?? 0;
+      return { prog: s, fecha: f, ref: refProg(s, f), monto: Math.max(0, esperado - recibido), esperado, recibido };
+    }))
     .filter(p => p.monto > 0)
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+// "Ya es todo lo que me iba a llegar": cierra una ocurrencia que se recibió por partes aunque sume menos
+// de lo esperado. Solo cambia la marca `parcial` (no montos, fechas ni cuentas), así que no mueve saldos.
+export function cerrarParciales(S, ref) {
+  if (!S.txs.some(t => t.schedRef === ref && t.parcial)) throw new Error('No hay partes registradas de ese pago.');
+  return { ...S, txs: S.txs.map(t => (t.schedRef === ref && t.parcial ? { ...t, parcial: false } : t)) };
 }
 // Para cuotas: nunca sugerir más de lo que todavía debes (la última cuota sale exacta).
 export function montoSugerido(S, s) {
@@ -571,7 +595,7 @@ export function chequeos(S) {
   }
   const vistos = new Map();
   for (const t of S.txs) {
-    if (!t.schedRef) continue;
+    if (!t.schedRef || t.parcial) continue; // las partes de un ingreso comparten schedRef a propósito
     if (vistos.has(t.schedRef)) avisos.push(`El pago programado ${t.note ?? ''} del ${t.schedRef.split('@')[1]} está registrado dos veces.`);
     vistos.set(t.schedRef, t.id);
   }
@@ -580,6 +604,54 @@ export function chequeos(S) {
     if (u > 0.9) avisos.push(`${a.name}: usas el ${Math.round(u * 100)}% de tu límite.`);
   }
   return avisos;
+}
+
+// ---------- bitácora de horas extra ----------
+// S.horas: [{ id, date, ini: 'HH:MM', fin: 'HH:MM', nota, pedida: fecha|null, pagada: fecha|null }].
+// Es solo un registro de trabajo: NO toca saldos. El dinero entra cuando registras el ingreso "Horas extra".
+const isHora = h => typeof h === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(h);
+const aMin = h => Number(h.slice(0, 2)) * 60 + Number(h.slice(3));
+// Minutos trabajados; si la hora final es menor o igual a la inicial, el turno cruzó la medianoche.
+export function minutosHoras(h) {
+  const d = aMin(h.fin) - aMin(h.ini);
+  return d > 0 ? d : d + 1440;
+}
+export const fmtHoras = min => `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
+function validarHoras(h) {
+  if (!isDate(h.date)) throw new Error('Fecha inválida.');
+  if (!isHora(h.ini) || !isHora(h.fin)) throw new Error('Pon la hora de inicio y la de fin.');
+  if (h.ini === h.fin) throw new Error('La hora de inicio y la de fin son iguales.');
+  return { date: h.date, ini: h.ini, fin: h.fin, nota: (h.nota ?? '').trim().slice(0, 200) };
+}
+export const horas = S => S.horas ?? [];
+export function agregarHoras(S, h) {
+  return { ...S, horas: [...horas(S), { id: uid(), ...validarHoras(h), pedida: null, pagada: null }] };
+}
+export function editarHoras(S, id, h) {
+  return { ...S, horas: horas(S).map(x => (x.id === id ? { ...x, ...validarHoras(h) } : x)) };
+}
+export const borrarHoras = (S, id) => ({ ...S, horas: horas(S).filter(x => x.id !== id) });
+// Corte: todo lo que está por pedir (hasta `fecha`) queda marcado como pedido ese día.
+export function pedirHoras(S, fecha) {
+  if (!horas(S).some(h => !h.pedida && h.date <= fecha)) throw new Error('No hay horas por pedir.');
+  return { ...S, horas: horas(S).map(h => (!h.pedida && h.date <= fecha ? { ...h, pedida: fecha } : h)) };
+}
+export const pagarHoras = (S, pedida, fecha) => ({ ...S, horas: horas(S).map(h => (h.pedida === pedida && !h.pagada ? { ...h, pagada: fecha } : h)) });
+export const deshacerPedido = (S, pedida) => ({ ...S, horas: horas(S).map(h => (h.pedida === pedida && !h.pagada ? { ...h, pedida: null } : h)) });
+// Estimado en centavos con la tarifa por hora (settings.tarifaHora); 0 si no hay tarifa.
+export const montoHoras = (S, min) => Math.round((S.settings.tarifaHora ?? 0) * min / 60);
+export function resumenHoras(S) {
+  const orden = (a, b) => a.date.localeCompare(b.date) || a.ini.localeCompare(b.ini);
+  const suma = l => l.reduce((s, h) => s + minutosHoras(h), 0);
+  const porPedir = horas(S).filter(h => !h.pedida).sort(orden);
+  const lotes = {};
+  for (const h of horas(S)) if (h.pedida && !h.pagada) (lotes[h.pedida] ??= []).push(h);
+  const pagadas = horas(S).filter(h => h.pagada).sort(orden);
+  return {
+    porPedir, minPorPedir: suma(porPedir),
+    pedidas: Object.entries(lotes).sort().map(([fecha, l]) => ({ fecha, lista: l.sort(orden), min: suma(l) })),
+    pagadas, minPagadas: suma(pagadas),
+  };
 }
 
 // ---------- plan de acción importado (JSON padreRicoPlan) ----------

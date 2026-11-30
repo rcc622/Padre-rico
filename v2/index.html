@@ -342,7 +342,7 @@ function toast(m) {
   $('#live').textContent = m; setTimeout(() => t.remove(), 3200);
 }
 function abrir(html, alAbrir) {
-  const d = $('#dlg'); d.innerHTML = html; d.showModal(); alAbrir?.(d);
+  const d = $('#dlg'); d.innerHTML = html; if (!d.open) d.showModal(); d.scrollTop = 0; alAbrir?.(d);
   d.querySelector('[data-cerrar]')?.addEventListener('click', () => d.close());
   return d;
 }
@@ -423,18 +423,31 @@ function vInicio(avisos) {
   const tdcs = cuentasActivas(a => a.type === 'tdc');
   const pagate = sugerenciaAhorro(q);
   const planQ = S.plan?.quincenas.find(x => x.inicio <= corte && x.fin >= corte) ?? S.plan?.quincenas.find(x => x.inicio === q.start);
+  // Ingresos programados que ya tocaban (hoy o antes) y no se han confirmado completos.
+  const porLlegar = esActual ? rFin.pendientes.filter(p => p.prog.kind === 'ingreso' && p.fecha <= hoy) : [];
+  const he = C.resumenHoras(S);
   return `
   ${avisos.map(a => `<div class="alert" role="alert">${lu('alert', 18)}<span>${esc(a)}</span></div>`).join('')}
   ${navP(q)}
   <div class="card hero"><div class="muted">${esActual ? 'Disponible hoy' : 'Cierre'}</div><div class="big ${r.cierre < 0 ? 'neg' : ''}">${$$(r.cierre)}</div><div class="muted">débito + efectivo</div>
     <div class="row"><span>Cierre proyectado<br><span class="muted">si pagas lo pendiente</span></span><b class="${rFin.proyeccion < 0 ? 'neg' : 'pos'}">${$$(rFin.proyeccion)}</b></div></div>
+  ${porLlegar.map(p => `<div class="card pago"><div class="row" style="border:0;padding-bottom:4px"><span><span class="pill ${p.fecha < hoy ? 'warn' : 'ok'}">${p.fecha < hoy ? `Tocaba el ${fCorta(p.fecha)}` : 'Hoy te pagan'}</span><br><b>${esc(p.prog.name)}</b></span><b class="mid pos">${$$(p.esperado)}</b></div>
+    ${p.recibido ? `<div class="bar" role="progressbar" aria-label="Recibido de ${esc(p.prog.name)}" aria-valuenow="${Math.round(p.recibido / p.esperado * 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p.recibido / p.esperado * 100}%"></i></div>
+    <p class="muted" style="margin-top:6px">Te han llegado <b>${$$(p.recibido)}</b> · faltan <b>${$$(p.monto)}</b></p>` : `<p class="muted">¿Ya te cayó? Si llega por partes o a distintas cuentas, registra cada parte conforme llegue.</p>`}
+    <div class="actions" style="margin-top:10px"><button class="small ghost" data-a="registrarParte" data-id="${p.prog.id}" data-f="${p.fecha}">Llegó una parte</button>
+    ${p.recibido ? `<button class="small ghost" data-a="cerrarProg" data-id="${p.prog.id}" data-f="${p.fecha}">Ya es todo</button>` : ''}
+    <button class="small" data-a="registrarProg" data-id="${p.prog.id}" data-f="${p.fecha}">${p.recibido ? 'Llegó el resto' : 'Recibí todo'}</button></div></div>`).join('')}
   ${esActual ? `<div class="nudge">${lu('banknote', 22)}<span><b>Reparte tu ${nomP()}:</b> dale destino a tu dinero libre</span><button class="small" data-a="repartir">Repartir</button></div>` : ''}
   ${pagate > 0 && !S.envelopes.length ? `<div class="nudge">${lu('piggy-bank', 22)}<span><b>Págate primero:</b> aparta ${$$(pagate)} (${S.settings.savPct}%)</span><button class="small" data-a="pagate" data-m="${pagate}">Apartar</button></div>` : ''}
   <h2>Pendiente ${esteP()}</h2>
   <div class="card">${rFin.pendientes.length ? rFin.pendientes.map(p => `
-    <div class="row"><span>${esc(p.prog.name)}<br><span class="muted">${fFecha(p.fecha)}</span>${p.fecha < hoy ? ' <span class="pill bad">vencido</span>' : ''}</span>
+    <div class="row"><span>${esc(p.prog.name)}<br><span class="muted">${fFecha(p.fecha)}${p.recibido ? ` · llevas ${$$(p.recibido)} de ${$$(p.esperado)}` : ''}</span>${p.fecha < hoy ? ` <span class="pill ${p.prog.kind === 'ingreso' ? 'warn' : 'bad'}">${p.prog.kind === 'ingreso' ? 'por confirmar' : 'vencido'}</span>` : ''}</span>
     <span class="end"><b class="${p.prog.kind === 'ingreso' ? 'pos' : ''}">${$$(p.monto, { signo: p.prog.kind === 'ingreso' })}</b>
+    ${p.prog.kind === 'ingreso' ? `<button class="small ghost" data-a="registrarParte" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar una parte de ${esc(p.prog.name)}">Parte</button>` : ''}
     <button class="small ghost" data-a="registrarProg" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar ${esc(p.prog.name)}">Registrar</button></span></div>`).join('') : `<p class="empty">${lu('check', 22)}<br>Nada pendiente ${esteP()}.</p>`}</div>
+  <h2>Horas extra</h2>
+  <div class="card"><div class="row" style="border:0"><span>${he.minPorPedir ? `<b>${C.fmtHoras(he.minPorPedir)}</b> por pedir${C.montoHoras(S, he.minPorPedir) ? ` · ≈ ${$$(C.montoHoras(S, he.minPorPedir))}` : ''}` : 'Nada por pedir'}${he.pedidas.length ? `<br><span class="muted">${C.fmtHoras(he.pedidas.reduce((s, l) => s + l.min, 0))} pedidas, por cobrar</span>` : ''}</span>
+    <span class="end"><button class="small ghost" data-a="verHoras">Bitácora</button><button class="small" data-a="nuevaHora" aria-label="Agregar horas extra">${lu('plus')} Horas</button></span></div></div>
   <h2>Topes</h2>
   <div class="card">${barra('hormiga', tp.hormiga)}${barra('salida', tp.salida)}
     <p class="muted" style="margin-top:8px">Incluye compras con tarjeta y a meses.${r.credito ? ` A crédito ${esteP()}: ${$$(r.credito)}.` : ''}</p></div>
@@ -492,18 +505,19 @@ function filaTx(t) {
   const lqFrom = C.LIQUIDAS.includes(acc(t.from)?.type), lqTo = C.LIQUIDAS.includes(acc(t.to)?.type);
   const signo = ['apertura', 'ajuste'].includes(t.kind) ? (t.to ? 'pos' : 'neg') : t.kind === 'ingreso' || t.kind === 'reembolso' || (lqTo && !lqFrom) ? 'pos' : t.kind === 'transfer' && !lqFrom ? '' : 'neg';
   return `<button class="tx" data-a="verTx" data-id="${esc(t.id)}"><span class="em" aria-hidden="true">${em}</span>
-    <span class="info"><b>${esc(titulo)}</b><span class="muted">${esc(ruta)}${c && t.kind !== 'gasto' ? ' · ' + esc(c.name) : ''}</span></span>
+    <span class="info"><b>${esc(titulo)}</b><span class="muted">${esc(ruta)}${c && t.kind !== 'gasto' ? ' · ' + esc(c.name) : ''}${t.parcial ? ' · parte' : ''}</span></span>
     <span class="amt ${signo}">${signo === 'pos' ? '+' : signo === 'neg' ? '−' : ''}${$$(t.amount)}</span></button>`;
 }
 
 // Formulario único para registrar o editar.
-const TIPOS = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['transfer', 'Mover / pagar'], ['msi', 'Compra a meses'], ['reembolso', 'Reembolso']];
+const TIPOS = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['transfer', 'Mover / pagar'], ['msi', 'Compra a meses'], ['reembolso', 'Reembolso'], ['he', 'Horas extra']];
 function formMov(tx = null, pre = {}) {
   let tipo = tx?.kind ?? pre.kind ?? 'gasto';
   const v = { amount: '', date: HOY(), note: '', ...pre, ...tx };
   const d = abrir(`<form id="fm" novalidate>
-    <h2 id="dlgTitle">${tx ? 'Editar movimiento' : 'Registrar'}</h2>
-    ${tx ? '' : `<div class="seg" role="group" aria-label="Tipo">${TIPOS.map(([k, n]) => `<button type="button" data-t="${k}" aria-pressed="${k === tipo}">${n}</button>`).join('')}</div>`}
+    <h2 id="dlgTitle">${tx ? 'Editar movimiento' : pre.parcial ? 'Llegó una parte' : 'Registrar'}</h2>
+    ${pre.parcial ? `<p class="muted">Registra solo lo que <b>ya te cayó</b> de ${esc(pre.note)} y en qué cuenta. ${pre.falta ? `Faltan ${$$(pre.falta)}; lo` : 'Lo'} que no ha llegado sigue pendiente.</p>` : ''}
+    ${tx || pre.schedRef || pre.soloIngreso ? '' : `<div class="seg" role="group" aria-label="Tipo">${TIPOS.map(([k, n]) => `<button type="button" data-t="${k}" aria-pressed="${k === tipo}">${n}</button>`).join('')}</div>`}
     <div id="campos"></div>
     <p class="err" id="err" role="alert"></p>
     <div class="actions">${tx && !tx.hist ? '<button type="button" class="danger" id="del">Borrar</button>' : ''}<button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">${tx ? 'Guardar' : 'Registrar'}</button></div>
@@ -519,6 +533,8 @@ function formMov(tx = null, pre = {}) {
     const conceptos = [...new Set(S.txs.filter(t => t.kind === 'gasto' && t.note).slice(-400).map(t => t.note.trim()))].slice(-150);
     const nota = `<label for="n">Concepto</label><input id="n" maxlength="120" value="${esc(v.note)}" placeholder="Opcional. Puedes usar #etiquetas" ${tipo === 'gasto' ? 'list="conceptos" autocomplete="off"' : ''}>${tipo === 'gasto' ? `<datalist id="conceptos">${conceptos.map(c => `<option value="${esc(c)}">`).join('')}</datalist>` : ''}`;
     const noLiab = a => !C.esPasivo(a);
+    $('button[type=submit]', d).textContent = tx ? 'Guardar' : tipo === 'he' ? 'Agregar a la bitácora' : 'Registrar';
+    if (tipo === 'he') { $('#campos', d).innerHTML = camposHoras(); return $('#hi', d).focus(); }
     let h = monto;
     if (tipo === 'gasto') h += nota + sel('c', 'Categoría', opcCats, v.cat) + sel('fr', 'Pagado con', s => opcCuentas(s, a => a.type !== 'porCobrar'), v.from) + `<div id="cj"></div>`;
     if (tipo === 'ingreso') h += `<label for="it">Tipo de ingreso</label><select id="it">${Object.entries(C.INCOME_TYPES).map(([k, n]) => `<option value="${k}" ${k === v.incomeType ? 'selected' : ''}>${n}</option>`).join('')}</select>
@@ -560,6 +576,7 @@ function formMov(tx = null, pre = {}) {
     e.preventDefault();
     const val = id => $('#' + id, d)?.value || undefined;
     intentar(() => {
+      if (tipo === 'he') { set(C.agregarHoras(S, leerHoras(d)), 'Horas agregadas a tu bitácora'); return d.close(); }
       const amount = cent(val('m'));
       const date = val('f');
       if (tipo === 'msi') {
@@ -574,10 +591,67 @@ function formMov(tx = null, pre = {}) {
       if (tipo === 'reembolso') Object.assign(t, { to: val('to'), cat: val('c') });
       Object.keys(t).forEach(k => t[k] === undefined && delete t[k]);
       if (tx) set(C.editar(S, tx.id, { ...t, envFrom: t.envFrom ?? null, envTo: t.envTo ?? null }), 'Guardado');
-      else set(pre.schedRef ? C.agregar(S, { ...t, schedRef: pre.schedRef }) : C.agregar(S, t), 'Registrado');
+      else {
+        if (pre.parcial && amount > pre.falta) throw new Error(`Es más de lo que falta (${$$(pre.falta)}). Si llegó completo usa "Recibí todo".`);
+        let N = C.agregar(S, pre.schedRef ? { ...t, schedRef: pre.schedRef, ...(pre.parcial ? { parcial: true } : {}) } : t);
+        if (pre.despues) N = pre.despues(N, date);
+        set(N, pre.parcial ? (amount < pre.falta ? `Parte registrada. Faltan ${$$(pre.falta - amount)}` : 'Pago completo') : 'Registrado');
+      }
       d.close();
     }, $('#err', d));
   });
+}
+
+// ---------- horas extra ----------
+function camposHoras(h = {}) {
+  return `<p class="muted">Anota el día, de qué hora a qué hora y qué hiciste. Se van sumando para que las pidas en tu corte. No mueve tu dinero hasta que registres el pago.</p>
+    <label for="hf">Día</label><input id="hf" type="date" required value="${h.date ?? HOY()}">
+    <div class="grid2"><div><label for="hi">Hora de inicio</label><input id="hi" type="time" required value="${h.ini ?? ''}"></div><div><label for="hn">Hora de fin</label><input id="hn" type="time" required value="${h.fin ?? ''}"></div></div>
+    <label for="ha">Actividad</label><input id="ha" maxlength="200" value="${esc(h.nota ?? '')}" placeholder="Qué hiciste, para quién, folio…">`;
+}
+const leerHoras = d => ({ date: $('#hf', d).value, ini: $('#hi', d).value, fin: $('#hn', d).value, nota: $('#ha', d).value });
+function formHoras(h = null) {
+  const d = abrir(`<form id="fh" novalidate><h2 id="dlgTitle">${h ? 'Editar horas extra' : 'Horas extra'}</h2>${camposHoras(h ?? {})}
+    <p class="err" id="err" role="alert"></p>
+    <div class="actions">${h ? '<button type="button" class="danger" id="del">Borrar</button>' : ''}<button type="button" class="ghost" id="volver">Cancelar</button><button type="submit">${h ? 'Guardar' : 'Agregar'}</button></div></form>`);
+  $('#volver', d).addEventListener('click', () => verHoras());
+  $('#del', d)?.addEventListener('click', () => { if (confirm('¿Borrar este registro de horas?')) { set(C.borrarHoras(S, h.id), 'Registro borrado'); verHoras(); } });
+  $('#fh', d).addEventListener('submit', e => {
+    e.preventDefault();
+    if (intentar(() => set(h ? C.editarHoras(S, h.id, leerHoras(d)) : C.agregarHoras(S, leerHoras(d)), h ? 'Guardado' : 'Horas agregadas'), $('#err', d))) verHoras();
+  });
+}
+const filaHora = (h, editable) => `<${editable ? `button class="item" data-h="${h.id}"` : 'div class="row"'}><span class="info"><b>${fFecha(h.date)} · ${h.ini}–${h.fin}</b><span class="muted">${esc(h.nota || 'Sin actividad anotada')}</span></span><span class="amt">${C.fmtHoras(C.minutosHoras(h))}</span>${editable ? lu('chevron-right', 18) : ''}</${editable ? 'button' : 'div'}>`;
+const textoHoras = l => l.map(h => `${fFecha(h.date)} · ${h.ini}–${h.fin} · ${C.fmtHoras(C.minutosHoras(h))}${h.nota ? ' · ' + h.nota : ''}`).join('\n') + `\nTotal: ${C.fmtHoras(l.reduce((s, h) => s + C.minutosHoras(h), 0))}`;
+function verHoras() {
+  const r = C.resumenHoras(S), est = min => (C.montoHoras(S, min) ? ` · ≈ ${$$(C.montoHoras(S, min))}` : '');
+  const d = abrir(`<h2 id="dlgTitle">Bitácora de horas extra</h2>
+    <div class="row total" style="border:0"><span>Por pedir</span><b class="mid">${C.fmtHoras(r.minPorPedir)}<span class="muted" style="font-weight:400">${est(r.minPorPedir)}</span></b></div>
+    ${r.porPedir.length ? `<div class="list">${r.porPedir.map(h => filaHora(h, true)).join('')}</div>` : '<p class="muted">Aún no tienes horas por pedir. Agrega cada día que trabajes de más.</p>'}
+    <div class="actions" style="margin-top:10px"><button type="button" class="small" id="hAdd">${lu('plus')} Agregar horas</button>
+      ${r.porPedir.length ? `<button type="button" class="small ghost" id="hCopy">Copiar lista</button><button type="button" class="small ghost" id="hPedir">Ya las pedí</button>` : ''}</div>
+    ${r.pedidas.map(l => `<h3 style="margin-top:18px">Pedidas el ${fCorta(l.fecha)} · ${C.fmtHoras(l.min)}${est(l.min)}</h3><p class="muted">Por cobrar. Cuando te las paguen, registra el pago.</p>
+      ${l.lista.map(h => filaHora(h, false)).join('')}
+      <div class="actions" style="margin-top:10px"><button type="button" class="small ghost" data-des="${l.fecha}">Deshacer</button><button type="button" class="small ghost" data-copy="${l.fecha}">Copiar lista</button><button type="button" class="small" data-pago="${l.fecha}">Me las pagaron</button></div>`).join('')}
+    ${r.pagadas.length ? `<details style="margin-top:16px"><summary>Ya pagadas · ${C.fmtHoras(r.minPagadas)}</summary>${r.pagadas.slice(-60).reverse().map(h => filaHora(h, false)).join('')}</details>` : ''}
+    <label for="hTar" style="margin-top:16px">Cuánto te pagan por hora extra (opcional, para estimar)</label><input id="hTar" inputmode="decimal" value="${S.settings.tarifaHora ? S.settings.tarifaHora / 100 : ''}" placeholder="0.00">
+    <div class="actions"><button type="button" class="ghost" data-cerrar>Cerrar</button></div>`);
+  const copiar = async l => { const txt = textoHoras(l); try { await navigator.clipboard.writeText(txt); toast('Lista copiada: pégala en el mensaje a tu jefe o RH.'); } catch { prompt('Copia la lista:', txt); } };
+  $('#hAdd', d).addEventListener('click', () => formHoras());
+  d.querySelectorAll('[data-h]').forEach(b => b.addEventListener('click', () => formHoras(C.horas(S).find(h => h.id === b.dataset.h))));
+  $('#hCopy', d)?.addEventListener('click', () => copiar(r.porPedir));
+  $('#hPedir', d)?.addEventListener('click', () => { if (confirm(`¿Marcar ${C.fmtHoras(r.minPorPedir)} como pedidas hoy? Quedan como "por cobrar" y la cuenta de horas por pedir vuelve a cero.`) && intentar(() => set(C.pedirHoras(S, HOY()), 'Horas marcadas como pedidas'))) verHoras(); });
+  d.querySelectorAll('[data-copy]').forEach(b => b.addEventListener('click', () => copiar(r.pedidas.find(l => l.fecha === b.dataset.copy).lista)));
+  d.querySelectorAll('[data-des]').forEach(b => b.addEventListener('click', () => { set(C.deshacerPedido(S, b.dataset.des), 'Regresaron a "por pedir"'); verHoras(); }));
+  d.querySelectorAll('[data-pago]').forEach(b => b.addEventListener('click', () => {
+    const l = r.pedidas.find(x => x.fecha === b.dataset.pago);
+    formMov(null, { kind: 'ingreso', incomeType: 'horasExtra', amount: C.montoHoras(S, l.min) || '', note: `Horas extra (${C.fmtHoras(l.min)})`, to: cuentasActivas(a => a.type === 'debito')[0]?.id, schedRef: null, soloIngreso: true, despues: (N, f) => C.pagarHoras(N, l.fecha, f) });
+  }));
+  $('#hTar', d).addEventListener('change', e => intentar(() => {
+    const c = e.target.value.trim() ? C.toCents(e.target.value) : 0;
+    if (!(c >= 0)) throw new Error('Tarifa inválida.');
+    set({ ...S, settings: { ...S.settings, tarifaHora: c || null } }, c ? 'Tarifa guardada' : 'Tarifa quitada'); verHoras();
+  }));
 }
 
 // ---------- cuentas ----------
@@ -673,6 +747,9 @@ function vMas() {
   <div class="card">${S.schedules.length ? `<div class="list">` + S.schedules.map(s => `<button class="item" data-a="editarProg" data-id="${s.id}"><span class="info"><b><span class="sr">Editar </span>${esc(s.name)}</b><span class="muted">${descProg(s)}${s.pausado ? ' · pausado' : ''}</span></span>
     <span class="amt ${s.kind === 'ingreso' ? 'pos' : ''}">${$$(s.amount)}</span>${lu('chevron-right', 18)}</button>`).join('') + `</div>` : '<p class="muted">Renta, escuela, servicios, salario, bono… todo lo que se repite.</p>'}
     <button class="ghost wide" data-a="nuevoProg" style="margin-top:10px">${lu('plus')} Agregar pago programado</button></div>
+  <h2>Horas extra</h2>
+  <div class="card"><p class="muted">Lleva tu bitácora: día, hora de inicio y fin, y actividad. Se suman para pedirlas en tu corte.</p>
+    <div class="actions"><button class="ghost" data-a="verHoras">Abrir bitácora</button><button data-a="nuevaHora">${lu('plus')} Agregar horas</button></div></div>
   <h2>Periodo, topes y ahorro</h2>
   <div class="card">${campoPeriodo()}<p class="muted" style="margin-top:10px">Topes por ${nomP()}. <b>Hormiga</b>: gastos chicos del día a día (tienda, café, antojos). <b>Salidas</b>: paseos, restaurantes y compras de impulso.</p><div class="grid2"><div><label for="th">Hormiga</label><input id="th" inputmode="decimal" value="${t.hormiga / 100}"></div><div><label for="ts">Salidas</label><input id="ts" inputmode="decimal" value="${t.salida / 100}"></div></div>
     <label class="chk" style="border:0"><input type="checkbox" id="ac" ${S.settings.acumularTopes ? 'checked' : ''}><span>Acumular: lo que sobre se suma al siguiente ${nomP()} y lo que me pase se resta</span></label>
@@ -928,9 +1005,20 @@ const ACC = {
   repartir: () => formRepartir(),
   buscar: (_, el) => { buscaMov = el.value.trim().toLowerCase(); render(); },
   cajita: ({ id }) => formCajita(S.envelopes.find(e => e.id === id)),
+  verHoras: () => verHoras(),
+  nuevaHora: () => formMov(null, { kind: 'he' }),
+  registrarParte: ({ id, f }) => {
+    const s = S.schedules.find(x => x.id === id), ref = C.refProg(s, f);
+    const falta = C.montoSugerido(S, s) - C.recibidoParcial(S, ref).parcial;
+    formMov(null, { kind: 'ingreso', amount: '', date: HOY(), note: s.name, to: s.to, incomeType: s.incomeType, schedRef: ref, parcial: true, falta });
+  },
+  cerrarProg: ({ id, f }) => {
+    const s = S.schedules.find(x => x.id === id), ref = C.refProg(s, f), rec = C.recibidoParcial(S, ref).parcial;
+    if (confirm(`¿Confirmar que ${$$(rec)} es todo lo que te llegó de ${s.name}? Esperabas ${$$(C.montoSugerido(S, s))}. Ya no quedará pendiente.`)) intentar(() => set(C.cerrarParciales(S, ref), 'Pago confirmado'));
+  },
   registrarProg: ({ id, f }) => {
     const s = S.schedules.find(x => x.id === id);
-    formMov(null, { kind: s.kind, amount: C.montoSugerido(S, s), date: HOY(), note: s.name, from: s.from, to: s.to, cat: s.cat, incomeType: s.incomeType, schedRef: C.refProg(s, f) });
+    formMov(null, { kind: s.kind, amount: Math.max(1, C.montoSugerido(S, s) - (s.kind === 'ingreso' ? C.recibidoParcial(S, C.refProg(s, f)).parcial : 0)), date: HOY(), note: s.name, from: s.from, to: s.to, cat: s.cat, incomeType: s.incomeType, schedRef: C.refProg(s, f) });
   },
   pagate: ({ m }) => {
     const deb = cuentasActivas(a => a.type === 'debito')[0];

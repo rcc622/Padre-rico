@@ -438,7 +438,20 @@ function vInicio(avisos) {
     ${p.recibido ? `<button class="small ghost" data-a="cerrarProg" data-id="${p.prog.id}" data-f="${p.fecha}">Ya es todo</button>` : ''}
     <button class="small" data-a="registrarProg" data-id="${p.prog.id}" data-f="${p.fecha}">${p.recibido ? 'Llegó el resto' : 'Recibí todo'}</button></div></div>`).join('')}
   ${esActual ? `<div class="nudge">${lu('banknote', 22)}<span><b>Reparte tu ${nomP()}:</b> dale destino a tu dinero libre</span><button class="small" data-a="repartir">Repartir</button></div>` : ''}
-  ${pagate > 0 && !S.envelopes.length ? `<div class="nudge">${lu('piggy-bank', 22)}<span><b>Págate primero:</b> aparta ${$$(pagate)} (${S.settings.savPct}%)</span><button class="small" data-a="pagate" data-m="${pagate}">Apartar</button></div>` : ''}
+  ${S.settings.savPct > 0 ? (() => {
+    // Págate primero: % de tu salario y bono del periodo (lo ya recibido + lo programado por llegar).
+    const pct = S.settings.savPct, base = baseAhorro(q);
+    const porLlegar = rFin.pendientes.filter(p => p.prog.kind === 'ingreso' && ['salario', 'bono'].includes(p.prog.incomeType)).reduce((t, p) => t + p.monto, 0);
+    const meta = Math.round((base.ingreso + porLlegar) * pct / 100), falta = Math.max(0, meta - base.apartado);
+    return `<h2>Tu ahorro de ${esteP()}</h2><div class="card">
+      <div class="row"><span>Tu ingreso (salario y bono)${porLlegar ? `<br><span class="muted">${$$(base.ingreso)} recibido · ${$$(porLlegar)} por llegar</span>` : ''}</span><b>${$$(base.ingreso + porLlegar)}</b></div>
+      <div class="row"><span>Te toca ahorrar (${pct}%)</span><b class="mid">${$$(meta)}</b></div>
+      <div class="row"><span>Ya apartaste<br><span class="muted">lo que pasaste a ahorro o inversión</span></span><b class="pos">${$$(base.apartado)}</b></div>
+      <div class="row total"><span><b>${falta ? 'Te falta apartar' : meta ? 'Meta de ahorro cumplida' : 'Aún no hay ingreso en este periodo'}</b></span>${falta ? `<b class="mid neg">${$$(falta)}</b>` : meta ? lu('check', 20) : ''}</div>
+      ${meta ? `<div class="bar" role="progressbar" aria-label="Avance de ahorro" aria-valuenow="${Math.round(Math.min(1, base.apartado / meta) * 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100, base.apartado / meta * 100)}%"></i></div>` : ''}
+      ${esActual && pagate > 0 ? `<div class="actions" style="margin-top:10px"><button class="small" data-a="pagate" data-m="${pagate}">Apartar ${$$(pagate)} ahora</button></div>` : ''}
+      <p class="muted" style="margin-top:8px">El porcentaje se cambia en Más → Periodo, topes y ahorro.</p></div>`;
+  })() : ''}
   <h2>Pendiente ${esteP()}</h2>
   <div class="card">${rFin.pendientes.length ? rFin.pendientes.map(p => `
     <div class="row"><span>${esc(p.prog.name)}<br><span class="muted">${fFecha(p.fecha)}${p.recibido ? ` · llevas ${$$(p.recibido)} de ${$$(p.esperado)}` : ''}</span>${p.fecha < hoy ? ` <span class="pill ${p.prog.kind === 'ingreso' ? 'warn' : 'bad'}">${p.prog.kind === 'ingreso' ? 'por confirmar' : 'vencido'}</span>` : ''}</span>
@@ -469,13 +482,18 @@ function vInicio(avisos) {
   </div>
   ${planQ ? `<h2>Plan · ${esc(planQ.titulo)}</h2><div class="card">${planQ.acciones.map((a, i) => chk(planQ.n, i, a)).join('')}</div>` : ''}`;
 }
-function sugerenciaAhorro(q) {
-  // ponytail: % sobre salario + bono cobrados en la quincena, menos lo ya apartado a ahorro/inversión.
+// Salario + bono cobrados en el periodo y lo ya pasado de débito/efectivo a ahorro o inversión.
+function baseAhorro(q) {
   const fin = HOY() < q.end ? HOY() : q.end;
   const enQ = t => C.enPeriodo(t, q, fin) === 'si';
-  const base = S.txs.filter(t => enQ(t) && t.kind === 'ingreso' && ['salario', 'bono'].includes(t.incomeType)).reduce((s, t) => s + t.amount, 0);
+  const ingreso = S.txs.filter(t => enQ(t) && t.kind === 'ingreso' && ['salario', 'bono'].includes(t.incomeType)).reduce((s, t) => s + t.amount, 0);
   const apartado = S.txs.filter(t => enQ(t) && t.kind === 'transfer' && ['ahorro', 'inversion'].includes(acc(t.to)?.type) && C.LIQUIDAS.includes(acc(t.from)?.type)).reduce((s, t) => s + t.amount, 0);
-  return Math.max(0, Math.round(base * S.settings.savPct / 100) - apartado);
+  return { ingreso, apartado };
+}
+// Lo que falta apartar HOY: el % sobre lo que ya te cayó, menos lo ya apartado.
+function sugerenciaAhorro(q) {
+  const b = baseAhorro(q);
+  return Math.max(0, Math.round(b.ingreso * S.settings.savPct / 100) - b.apartado);
 }
 
 // ---------- movimientos ----------

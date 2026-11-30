@@ -285,7 +285,6 @@ function pintaSync() {
   el.textContent = !ses ? 'Sin conectar: tus datos solo viven en este dispositivo.'
     : syncMsg || (sync.pendiente ? 'Cambios por subir…' : `Conectado como ${ses.email}. Última sincronización: ${sync.ultima ? new Date(sync.ultima).toLocaleString('es-MX') : '—'}`);
 }
-const HASH0 = location.hash;
 (function leerEnlace() {
   if (!location.hash) return;
   const p = new URLSearchParams(location.hash.slice(1));
@@ -989,28 +988,7 @@ const ACC = {
   },
 };
 
-// Carga única por enlace: #cargar=<base64url de una lista de programados>. Las cuentas van por nombre
-// y se resuelven aquí; los que ya existen (mismo nombre) se saltan. Nada se guarda sin confirmar.
-function cargaPorEnlace() {
-  const m = HASH0.match(/^#cargar=([\w-]+)$/);
-  if (!m) return;
-  intentar(() => {
-    const bin = atob(m[1].replace(/-/g, '+').replace(/_/g, '/'));
-    const lista = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
-    const idDe = n => { const r = cuentasActivas(a => a.name.trim().toLowerCase() === String(n).toLowerCase()); if (r.length !== 1) throw new Error(`No pude cargar: necesito exactamente una cuenta llamada "${n}".`); return r[0].id; };
-    const ya = new Set(S.schedules.map(x => x.name.trim().toLowerCase()));
-    let N = S, n = 0;
-    for (const x of lista) {
-      if (ya.has(String(x.name).trim().toLowerCase())) continue;
-      N = C.agregarProgramado(N, { ...x, ...(x.from ? { from: idDe(x.from) } : {}), ...(x.to ? { to: idDe(x.to) } : {}) }); n++;
-    }
-    if (!n) return toast('Esos pagos programados ya estaban cargados.');
-    if (confirm(`¿Agregar ${n} pagos programados a Padre Rico? No cambia ningún saldo ni movimiento.`)) { tab = 'mas'; set(N, `${n} pagos programados agregados`); }
-  });
-}
-
 render();
-cargaPorEnlace();
 sincronizar();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {});
 </script>

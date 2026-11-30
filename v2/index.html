@@ -622,21 +622,39 @@ function formHoras(h = null) {
   });
 }
 const filaHora = (h, editable) => `<${editable ? `button class="item" data-h="${h.id}"` : 'div class="row"'}><span class="info"><b>${fFecha(h.date)} · ${h.ini}–${h.fin}</b><span class="muted">${esc(h.nota || 'Sin actividad anotada')}</span></span><span class="amt">${C.fmtHoras(C.minutosHoras(h))}</span>${editable ? lu('chevron-right', 18) : ''}</${editable ? 'button' : 'div'}>`;
-const textoHoras = l => l.map(h => `${fFecha(h.date)} · ${h.ini}–${h.fin} · ${C.fmtHoras(C.minutosHoras(h))}${h.nota ? ' · ' + h.nota : ''}`).join('\n') + `\nTotal: ${C.fmtHoras(l.reduce((s, h) => s + C.minutosHoras(h), 0))}`;
+// Reporte en texto plano listo para WhatsApp (*negritas* de WhatsApp).
+const textoHoras = l => `*Reporte de horas extra*\n${l.length ? `Del ${fCorta(l[0].date)} al ${fCorta(l.at(-1).date)}` : ''}\n\n`
+  + l.map(h => `• ${fFecha(h.date)} · ${h.ini} a ${h.fin} · ${C.fmtHoras(C.minutosHoras(h))}${h.nota ? ' · ' + h.nota : ''}`).join('\n')
+  + `\n\n*Total: ${C.fmtHoras(l.reduce((s, h) => s + C.minutosHoras(h), 0))}*`;
+// Muestra el reporte en un cuadro de texto editable: copiar y pegar, o mandarlo directo a WhatsApp.
+function exportarHoras(l) {
+  const d = abrir(`<h2 id="dlgTitle">Reporte de horas extra</h2>
+    <p class="muted">Revísalo o edítalo aquí. Luego cópialo y pégalo en tu chat con RH, o mándalo directo a WhatsApp.</p>
+    <label for="hTxt" class="sr">Texto del reporte</label><textarea id="hTxt" rows="12" style="width:100%;font:inherit;font-size:14px;line-height:1.5">${esc(textoHoras(l))}</textarea>
+    <div class="actions" style="margin-top:10px"><button type="button" class="small" id="hCp">Copiar texto</button><button type="button" class="small ghost" id="hWa">Enviar por WhatsApp</button></div>
+    <div class="actions"><button type="button" class="ghost" id="hVol">Volver a la bitácora</button></div>`);
+  const ta = $('#hTxt', d);
+  $('#hCp', d).addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(ta.value); } catch { ta.focus(); ta.select(); try { document.execCommand('copy'); } catch { return toast('Mantén presionado el texto y elige Copiar.'); } }
+    toast('Texto copiado: pégalo en WhatsApp.');
+  });
+  $('#hWa', d).addEventListener('click', () => window.open('https://wa.me/?text=' + encodeURIComponent(ta.value), '_blank', 'noopener'));
+  $('#hVol', d).addEventListener('click', () => verHoras());
+}
 function verHoras() {
   const r = C.resumenHoras(S), est = min => (C.montoHoras(S, min) ? ` · ≈ ${$$(C.montoHoras(S, min))}` : '');
   const d = abrir(`<h2 id="dlgTitle">Bitácora de horas extra</h2>
     <div class="row total" style="border:0"><span>Por pedir</span><b class="mid">${C.fmtHoras(r.minPorPedir)}<span class="muted" style="font-weight:400">${est(r.minPorPedir)}</span></b></div>
     ${r.porPedir.length ? `<div class="list">${r.porPedir.map(h => filaHora(h, true)).join('')}</div>` : '<p class="muted">Aún no tienes horas por pedir. Agrega cada día que trabajes de más.</p>'}
     <div class="actions" style="margin-top:10px"><button type="button" class="small" id="hAdd">${lu('plus')} Agregar horas</button>
-      ${r.porPedir.length ? `<button type="button" class="small ghost" id="hCopy">Copiar lista</button><button type="button" class="small ghost" id="hPedir">Ya las pedí</button>` : ''}</div>
+      ${r.porPedir.length ? `<button type="button" class="small ghost" id="hCopy">Exportar reporte</button><button type="button" class="small ghost" id="hPedir">Ya las pedí</button>` : ''}</div>
     ${r.pedidas.map(l => `<h3 style="margin-top:18px">Pedidas el ${fCorta(l.fecha)} · ${C.fmtHoras(l.min)}${est(l.min)}</h3><p class="muted">Por cobrar. Cuando te las paguen, registra el pago.</p>
       ${l.lista.map(h => filaHora(h, false)).join('')}
-      <div class="actions" style="margin-top:10px"><button type="button" class="small ghost" data-des="${l.fecha}">Deshacer</button><button type="button" class="small ghost" data-copy="${l.fecha}">Copiar lista</button><button type="button" class="small" data-pago="${l.fecha}">Me las pagaron</button></div>`).join('')}
+      <div class="actions" style="margin-top:10px"><button type="button" class="small ghost" data-des="${l.fecha}">Deshacer</button><button type="button" class="small ghost" data-copy="${l.fecha}">Exportar reporte</button><button type="button" class="small" data-pago="${l.fecha}">Me las pagaron</button></div>`).join('')}
     ${r.pagadas.length ? `<details style="margin-top:16px"><summary>Ya pagadas · ${C.fmtHoras(r.minPagadas)}</summary>${r.pagadas.slice(-60).reverse().map(h => filaHora(h, false)).join('')}</details>` : ''}
     <label for="hTar" style="margin-top:16px">Cuánto te pagan por hora extra (opcional, para estimar)</label><input id="hTar" inputmode="decimal" value="${S.settings.tarifaHora ? S.settings.tarifaHora / 100 : ''}" placeholder="0.00">
     <div class="actions"><button type="button" class="ghost" data-cerrar>Cerrar</button></div>`);
-  const copiar = async l => { const txt = textoHoras(l); try { await navigator.clipboard.writeText(txt); toast('Lista copiada: pégala en el mensaje a tu jefe o RH.'); } catch { prompt('Copia la lista:', txt); } };
+  const copiar = l => exportarHoras(l);
   $('#hAdd', d).addEventListener('click', () => formHoras());
   d.querySelectorAll('[data-h]').forEach(b => b.addEventListener('click', () => formHoras(C.horas(S).find(h => h.id === b.dataset.h))));
   $('#hCopy', d)?.addEventListener('click', () => copiar(r.porPedir));

@@ -134,6 +134,16 @@ dialog form>.actions:last-child{position:sticky;bottom:calc(-18px - env(safe-are
 .nudge>span{flex:1;min-width:0;font-size:15px}
 .row.desg{min-height:0;padding:10px 0 0;font-weight:600}
 .row.desg+.row{border-top:0}
+.puntaje{display:flex;align-items:center;gap:14px;width:100%;min-height:0;padding:14px 12px 14px 16px;text-align:left;color:var(--txt);font-weight:400;font-size:16px;justify-content:flex-start}
+.puntaje:hover{background:var(--card)}
+.puntaje:active{background:var(--bg);transform:none}
+.puntaje .pnum{font:700 38px/1 var(--sans);letter-spacing:-.03em;min-width:54px;text-align:center}
+.puntaje .bar{display:block;margin:8px 0 0}
+.puntaje>.ico{color:#8A847B}
+.pparte{padding:12px 0;border-top:1px solid var(--line)}
+.pparte:first-of-type{border-top:0}
+.pparte .row{min-height:0;padding:0 0 6px}
+.pparte p{margin-top:4px}
 .tope+.tope{margin-top:14px}
 .tope .row{min-height:0;padding:0 0 4px}
 
@@ -449,6 +459,7 @@ function vInicio(avisos) {
     <div class="actions" style="margin-top:10px"><button class="small ghost" data-a="registrarParte" data-id="${p.prog.id}" data-f="${p.fecha}">Llegó una parte</button>
     ${p.recibido ? `<button class="small ghost" data-a="cerrarProg" data-id="${p.prog.id}" data-f="${p.fecha}">Ya es todo</button>` : ''}
     <button class="small" data-a="registrarProg" data-id="${p.prog.id}" data-f="${p.fecha}">${p.recibido ? 'Llegó el resto' : 'Recibí todo'}</button></div></div>`).join('')}
+  ${esActual ? tarjetaPuntaje() : ''}
   ${esActual ? `<div class="nudge">${lu('banknote', 22)}<span><b>Reparte tu ${nomP()}:</b> dale destino a tu dinero libre</span><button class="small" data-a="repartir">Repartir</button></div>` : ''}
   ${S.settings.savPct > 0 ? (() => {
     // Págate primero: % de tu salario y bono del periodo (lo ya recibido + lo programado por llegar).
@@ -495,9 +506,7 @@ function vInicio(avisos) {
 // Salario + bono cobrados en el periodo y lo ya pasado de débito/efectivo a ahorro o inversión.
 function baseAhorro(q) {
   const fin = HOY() < q.end ? HOY() : q.end;
-  const enQ = t => C.enPeriodo(t, q, fin) === 'si';
-  const ingreso = S.txs.filter(t => enQ(t) && t.kind === 'ingreso' && ['salario', 'bono'].includes(t.incomeType)).reduce((s, t) => s + t.amount, 0);
-  const apartado = S.txs.filter(t => enQ(t) && t.kind === 'transfer' && ['ahorro', 'inversion'].includes(acc(t.to)?.type) && C.LIQUIDAS.includes(acc(t.from)?.type)).reduce((s, t) => s + t.amount, 0);
+  const { ingreso, apartado } = C.ahorroPeriodo(S, q, fin);
   return { ingreso, apartado };
 }
 // Meta del periodo: % sobre salario y bono (recibido + programado por llegar) y lo que falta apartar.
@@ -508,6 +517,24 @@ function metaAhorro(q, r = C.reporteQuincena(S, q)) {
   return { base, porLlegar, meta, falta: Math.max(0, meta - base.apartado) };
 }
 // Lo que falta apartar HOY: el % sobre lo que ya te cayó, menos lo ya apartado.
+// Puntaje Padre Rico: 70+ verde, 40+ azul, menos rojo (igual que la v1).
+const colorPuntaje = n => (n >= 70 ? 'var(--sage)' : n >= 40 ? 'var(--sky)' : 'var(--terra)');
+function tarjetaPuntaje() {
+  const p = C.puntaje(S, HOY());
+  return `<button class="card puntaje" data-a="verPuntaje" aria-haspopup="dialog"><span class="pnum" style="color:${colorPuntaje(p.total)}">${p.total}</span>
+    <span class="info"><b>Tu puntaje Padre Rico</b><span class="muted">de 100 · toca para ver cómo subirlo</span>
+    <span class="bar" role="progressbar" aria-label="Puntaje" aria-valuenow="${p.total}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p.total}%;background:${colorPuntaje(p.total)}"></i></span></span>${lu('chevron-right', 18)}</button>`;
+}
+function verPuntaje() {
+  const p = C.puntaje(S, HOY());
+  abrir(`<h2 id="dlgTitle">Tu puntaje: <span style="color:${colorPuntaje(p.total)}">${p.total}</span> de 100</h2>
+    <p class="muted">Se calcula solo con lo que tienes programado, tus movimientos y tus saldos de hoy.</p>
+    ${p.parts.map(x => `<div class="pparte"><div class="row"><b>${x.label}</b><span class="amt">${x.pts} <span class="muted">de ${x.max}</span></span></div>
+      <div class="bar" role="progressbar" aria-label="${x.label}" aria-valuenow="${x.pts}" aria-valuemin="0" aria-valuemax="${x.max}"><i style="width:${x.pts / x.max * 100}%"></i></div>
+      <p class="muted">${esc(x.hint)}</p></div>`).join('')}
+    ${p.penalty ? `<div class="alert" style="margin-top:14px">${lu('alert', 18)}<span><b>−${p.penalty} por déficit:</b> lo que tienes programado al mes supera tu ingreso.</span></div>` : ''}
+    <div class="actions"><button type="button" data-cerrar>Entendido</button></div>`);
+}
 function sugerenciaAhorro(q) {
   const b = baseAhorro(q);
   return Math.max(0, Math.round(b.ingreso * S.settings.savPct / 100) - b.apartado);
@@ -1209,6 +1236,7 @@ const ACC = {
     const n = S.txs.filter(t => t.hist).length;
     if (confirm(`¿Borrar los ${n} gastos de historial importados de la v1? No afecta saldos ni tus movimientos reales.`)) set({ ...S, txs: S.txs.filter(t => !t.hist) }, 'Historial borrado');
   },
+  verPuntaje: () => verPuntaje(),
   nuevoProg: () => formProg(),
   nuevoPagoDeuda: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', to: id, from: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*TDC$/i, '') + ' · ' }),
   nuevoCobro: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', from: id, to: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*me debe$/i, '') + ' · ' }),

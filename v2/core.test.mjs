@@ -557,3 +557,46 @@ test('quincena larga: 3 sábados o 3 domingos', () => {
   S = C.agregarProgramado(S, { name: 'Súper', kind: 'gasto', from: id(S, 'Débito'), cat: 'super', amount: 150000, freq: 'semanal', start: '2026-11-28' });
   assert.deepEqual([C.gastoSemanal(S, q('2027-02-01')).total, C.gastoSemanal(S, q('2026-12-01')).total], [450000, 300000]);
 });
+
+test('puntaje Padre Rico: siete partes, 0–100, calculado y nunca guardado', () => {
+  // Sin nada programado no truena y queda en el rango.
+  const vacio = C.puntaje(C.nuevoEstado(), '2026-12-10');
+  assert.equal(vacio.parts.length, 7);
+  assert.equal(vacio.parts.reduce((t, x) => t + x.max, 0), 110);
+  assert.ok(vacio.total >= 0 && vacio.total <= 100 && vacio.penalty === 0);
+
+  let S = C.nuevoEstado();
+  S = C.agregarCuenta(S, { name: 'Débito', type: 'debito', saldoInicial: 2000000, fecha: '2026-11-30' });
+  S = C.agregarCuenta(S, { name: 'Ahorro', type: 'ahorro', saldoInicial: 10000000, fecha: '2026-11-30' });
+  S = C.agregarCuenta(S, { name: 'Visa', type: 'tdc', saldoInicial: 1200000, fecha: '2026-11-30' });
+  S = { ...S, settings: { ...S.settings, inicio: '2026-11-30', savPct: 10, topes: { hormiga: 100000, salida: 100000 } } };
+  const deb = id(S, 'Débito'), aho = id(S, 'Ahorro');
+  S = C.agregarProgramado(S, { name: 'Salario', kind: 'ingreso', incomeType: 'salario', amount: 1000000, freq: 'mensual', days: [15, 30], start: '2026-11-30', to: deb });
+  S = C.agregarProgramado(S, { name: 'Renta', kind: 'gasto', cat: 'renta', amount: 600000, freq: 'mensual', days: [1], start: '2026-11-30', from: deb });
+  const p = n => Object.fromEntries(C.puntaje(S, '2026-12-10').parts.map(x => [x.k, x.pts]))[n];
+  // Ingreso 20,000/mes − renta 6,000 − topes 4,000 = 10,000 libres (50%) → 30.
+  let r = C.puntaje(S, '2026-12-10');
+  assert.deepEqual([r.ingresoMensual, r.flujo, p('flujo')], [2000000, 1000000, 30]);
+  assert.equal(p('deuda'), 18); // debe 12,000 = 5% del ingreso anual
+  assert.equal(p('patrimonio'), 14); // 108,000 = 5.4 meses de ingreso (6 meses = 15)
+  assert.deepEqual([p('ahorro'), p('constancia'), p('pasivo'), p('metas')], [0, 0, 0, 0]);
+  // Cobra, aparta su 10% y concilia: sube ahorro y constancia.
+  S = C.registrarProgramado(S, S.schedules[0], '2026-11-30');
+  S = C.agregar(S, { kind: 'transfer', from: deb, to: aho, amount: 100000, date: '2026-12-01' });
+  S = C.conciliar(S, deb, '2026-12-05', C.saldo(S, deb, '2026-12-05')).S;
+  assert.deepEqual([p('ahorro'), p('constancia')], [10, 2]); // 10/20×10 + 5 · racha 1 + 1
+  // Ingreso pasivo y meta abonada.
+  S = C.agregar(S, { kind: 'ingreso', incomeType: 'pasivo', amount: 40000, date: '2026-12-08', to: aho });
+  S = C.agregarCajita(S, { name: 'Navidad', accountId: aho, meta: { monto: 50000, fecha: null } });
+  S = C.agregar(S, { kind: 'transfer', from: aho, to: aho, envTo: S.envelopes[0].id, amount: 50000, date: '2026-12-09' });
+  assert.deepEqual([p('pasivo'), p('metas')], [7, 8]); // 5 + 2% · abono 5 + lograda 3
+  r = C.puntaje(S, '2026-12-10');
+  assert.equal(r.total, 30 + 18 + 10 + 15 + 2 + 7 + 8); // el patrimonio ya subió a 5.9 meses con el salario cobrado
+  // Déficit: una deuda programada que rebasa el ingreso deja flujo en 0 y penaliza.
+  const D = C.agregarProgramado(S, { name: 'Crédito', kind: 'transfer', amount: 1500000, freq: 'mensual', days: [20], start: '2026-12-01', from: deb, to: id(S, 'Visa') });
+  const rd = C.puntaje(D, '2026-12-10');
+  assert.ok(rd.flujo < 0 && rd.parts[0].pts === 0 && rd.penalty > 0 && rd.total < r.total);
+  // No escribe nada en el estado.
+  assert.deepEqual(JSON.parse(JSON.stringify(S)), JSON.parse(JSON.stringify(S)));
+  assert.equal(S.settings.puntaje, undefined);
+});

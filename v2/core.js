@@ -15,7 +15,7 @@ export const LIQUIDAS = ['debito', 'efectivo'];
 export const PASIVOS = ['tdc', 'deuda'];
 export const INCOME_TYPES = {
   salario: 'Salario', bono: 'Bono fijo', horasExtra: 'Horas extra',
-  bonoVariable: 'Bono variable', proyecto: 'Proyecto / venta', otro: 'Otro ingreso',
+  bonoVariable: 'Bono variable', proyecto: 'Proyecto / venta', pasivo: 'Rendimientos, intereses o rentas', otro: 'Otro ingreso',
 };
 // Solo estos cuentan como ingreso que se repite (promedios y proyecciones).
 export const INCOME_RECURRENTE = ['salario', 'bono', 'horasExtra'];
@@ -757,6 +757,103 @@ export function resumenHoras(S) {
     pedidas: Object.entries(lotes).sort().map(([fecha, l]) => ({ fecha, lista: l.sort(orden), min: suma(l) })),
     pagadas, minPagadas: suma(pagadas),
   };
+}
+
+// ---------- puntaje Padre Rico (0–100) ----------
+// Nunca se guarda: se calcula con los programados, los movimientos y los saldos de hoy.
+// Mismas siete partes y pesos que la v1 (flujo 30, deuda 20, ahorro 15, patrimonio 15, constancia 10,
+// ingreso pasivo 10, metas 10) y la misma penalización por déficit (hasta −15).
+
+// Págate primero de un periodo: salario y bono recibidos, y lo que pasó de tus cuentas líquidas a ahorro o inversión.
+export function ahorroPeriodo(S, q, fin = q.end) {
+  const tipo = id => cuenta(S, id)?.type;
+  let ingreso = 0, apartado = 0;
+  for (const t of S.txs) {
+    if (enPeriodo(t, q, fin) !== 'si') continue;
+    if (t.kind === 'ingreso' && ['salario', 'bono'].includes(t.incomeType)) ingreso += t.amount;
+    if (t.kind === 'transfer' && ['ahorro', 'inversion'].includes(tipo(t.to)) && LIQUIDAS.includes(tipo(t.from))) apartado += t.amount;
+  }
+  const meta = Math.round(ingreso * (S.settings.savPct ?? 0) / 100);
+  return { ingreso, apartado, meta, cumplido: meta > 0 && apartado >= meta };
+}
+export function puntaje(S, hoyF = hoy()) {
+  const cfg = S.settings.periodo ?? PERIODO_DEF, q = periodo(hoyF, cfg), inicio = S.settings.inicio ?? hoyF;
+  const grupoDe = id => byId(S.cats, id)?.grupo ?? 'esencial';
+  // Plan mensual: promedio de los próximos 6 meses de lo programado (así entran bimestrales y pagos únicos).
+  const hasta = addDays(hoyF, 182);
+  const alMes = f => Math.round(S.schedules.filter(x => !x.pausado && f(x)).reduce((t, x) => t + ocurrencias(x, hoyF, hasta).length * x.amount, 0) / 6);
+  const incProg = alMes(x => x.kind === 'ingreso' && INCOME_RECURRENTE.includes(x.incomeType));
+  const incReal = Object.entries(ingresoRecurrente(S, addDays(hoyF, -90) > inicio ? addDays(hoyF, -90) : inicio, hoyF)).filter(([k]) => INCOME_RECURRENTE.includes(k)).reduce((t, [, v]) => t + v, 0);
+  const inc = incProg || incReal;
+  const fijos = alMes(x => x.kind === 'gasto' && grupoDe(x.cat) === 'esencial');
+  const variableProg = alMes(x => x.kind === 'gasto' && grupoDe(x.cat) !== 'esencial');
+  const porMes = cfg.semana != null ? 52 / 12 : cfg.dias.length;
+  const topesMes = Math.round(((S.settings.topes?.hormiga ?? 0) + (S.settings.topes?.salida ?? 0)) * porMes);
+  const variable = Math.max(topesMes, variableProg); // lo programado de hormiga y salidas ya vive dentro de tus topes
+  const pagosDeuda = alMes(x => x.kind === 'transfer' && esPasivo(cuenta(S, x.to)));
+  const parts = [], d = inc || 1;
+  const $p = v => fmt(Math.round(v / 100) * 100); // en los textos, pesos cerrados
+  const pct = v => Math.round(v * 100);
+
+  // 1. Flujo libre (0–30) y penalización por déficit
+  const fl = inc - fijos - variable - pagosDeuda;
+  const p1 = inc && fl > 0 ? Math.min(30, Math.round(fl / d / 0.15 * 30)) : 0;
+  const pen = inc && fl < 0 ? Math.min(15, Math.round(-fl / d * 30)) : 0;
+  parts.push({ k: 'flujo', label: 'Flujo libre', pts: p1, max: 30,
+    hint: !inc ? 'Programa tu salario en Más → Pagos programados para medir cuánto te sobra al mes.'
+      : fl > 0 ? `Según lo programado te sobran ${$p(fl)} al mes (${pct(fl / d)}% de tu ingreso): ${$p(inc)} − fijos ${$p(fijos)} − hormiga y salidas ${$p(variable)} − deudas ${$p(pagosDeuda)}. Con 15% llegas a 30.`
+        : `Lo programado supera tu ingreso por ${$p(-fl)} al mes: ${$p(inc)} − fijos ${$p(fijos)} − hormiga y salidas ${$p(variable)} − deudas ${$p(pagosDeuda)}. Baja gastos fijos, topes o deudas.` });
+
+  // 2. Deuda vs ingreso anual (0–20)
+  const deuda = S.accounts.filter(a => !a.archivada && esPasivo(a)).reduce((t, a) => t + Math.max(0, -saldo(S, a.id, hoyF)), 0);
+  const dr = deuda / (d * 12);
+  const p2 = !inc ? 0 : dr === 0 ? 20 : dr <= 0.2 ? 18 : dr <= 0.5 ? Math.round(10 + (0.5 - dr) / 0.3 * 8) : dr <= 1 ? Math.round(3 + (1 - dr) / 0.5 * 7) : 0;
+  parts.push({ k: 'deuda', label: 'Deuda vs ingreso', pts: p2, max: 20,
+    hint: !inc ? 'Falta tu ingreso programado para comparar.' : deuda === 0 ? 'Sin deudas: máximo.' : `Debes ${$p(deuda)} (${pct(dr)}% de tu ingreso anual). Abajo de 20% vale 18; sin deuda, 20.` });
+
+  // 3. Ahorro · Págate primero (0–15): lo que de verdad apartaste, no lo que te propusiste
+  const act = ahorroPeriodo(S, q, hoyF), ant = ahorroPeriodo(S, periodoAnt(q, cfg));
+  const ref = act.meta > 0 ? act : ant, esAct = act.meta > 0;
+  const avance = ref.meta > 0 ? Math.min(1, ref.apartado / ref.meta) : 0;
+  const savP = Math.min(S.settings.savPct ?? 0, 20);
+  const p3 = Math.round(savP / 20 * 10 * avance) + (ref.cumplido ? 5 : 0);
+  parts.push({ k: 'ahorro', label: 'Ahorro (Págate primero)', pts: p3, max: 15,
+    hint: !savP ? 'Fija tu porcentaje de Págate primero en Más para ganar hasta 15.'
+      : ref.meta === 0 ? `Tu meta es ${S.settings.savPct}%, pero aún no hay salario registrado para medirla.`
+        : `${esAct ? 'Este periodo' : 'El periodo pasado'} apartaste ${$p(ref.apartado)} de ${$p(ref.meta)} (${S.settings.savPct}% de tu salario y bono).${ref.cumplido ? ' Meta cumplida (+5).' : ' Completa la meta para +5.'}${savP < 20 ? ' Con 20% de meta la base llega a 10.' : ''}` });
+
+  // 4. Patrimonio neto (0–15): 6 meses de ingreso = 15
+  const pat = patrimonio(S, hoyF);
+  const p4 = inc && pat > 0 ? Math.min(15, Math.round(pat / d / 6 * 15)) : 0;
+  parts.push({ k: 'patrimonio', label: 'Patrimonio neto', pts: p4, max: 15,
+    hint: pat > 0 ? `Tu patrimonio (${$p(pat)}) equivale a ${(pat / d).toFixed(1)} meses de ingreso. Con 6 meses llegas a 15.` : `Tu patrimonio es ${$p(pat)}: en cero o negativo no suma. Sube lo que tienes o baja lo que debes.` });
+
+  // 5. Constancia (0–10): periodos seguidos apartando tu ahorro + periodos seguidos conciliando
+  const racha = ok => { let n = 0, x = ok(q) ? q : periodoAnt(q, cfg); while (n < 5 && x.end >= inicio && ok(x)) { n++; x = periodoAnt(x, cfg); } return n; };
+  const rAhorro = racha(x => ahorroPeriodo(S, x, x.end > hoyF ? hoyF : x.end).cumplido);
+  const rConc = racha(x => (S.recons ?? []).some(r => r.date >= x.start && r.date <= x.end));
+  parts.push({ k: 'constancia', label: 'Constancia', pts: rAhorro + rConc, max: 10,
+    hint: `Periodos seguidos cumpliendo tu ahorro: ${rAhorro} de 5. Periodos seguidos conciliando con tu banco: ${rConc} de 5.` });
+
+  // 6. Ingreso pasivo (0–10): rendimientos, intereses o rentas registrados en los últimos 90 días
+  const desde = addDays(hoyF, -90) > inicio ? addDays(hoyF, -90) : inicio;
+  const mesesPas = Math.max(1, (Date.parse(hoyF) - Date.parse(desde)) / (864e5 * 30.4));
+  const pas = Math.round(S.txs.filter(t => !t.hist && t.kind === 'ingreso' && t.incomeType === 'pasivo' && t.date >= desde && t.date <= hoyF).reduce((t, x) => t + x.amount, 0) / mesesPas);
+  const p6 = pas > 0 ? 5 + Math.min(5, Math.round(pas / d * 100)) : 0;
+  parts.push({ k: 'pasivo', label: 'Ingreso pasivo', pts: p6, max: 10,
+    hint: pas > 0 ? `Tu dinero te genera ${$p(pas)} al mes (${(pas / d * 100).toFixed(1)}% de tu ingreso).` : 'Registra los intereses de tus cajitas o inversiones como ingreso tipo "Rendimientos, intereses o rentas" para sumar aquí.' });
+
+  // 7. Metas de ahorro (0–10): abonar a una cajita con meta este periodo (+5) y metas logradas (+3 c/u, máx. 5)
+  const conMeta = S.envelopes.filter(e => !e.archivada && e.meta?.monto > 0);
+  const ids = new Set(conMeta.map(e => e.id));
+  const abono = S.txs.some(t => t.kind === 'transfer' && ids.has(t.envTo) && enPeriodo(t, q, hoyF) === 'si');
+  const logradas = conMeta.filter(e => saldoCajita(S, e.id, hoyF) >= e.meta.monto).length;
+  const p7 = Math.min(10, (abono ? 5 : 0) + Math.min(5, logradas * 3));
+  parts.push({ k: 'metas', label: 'Metas de ahorro', pts: p7, max: 10,
+    hint: !conMeta.length ? 'Crea una cajita con meta en Cuentas y abónale cada periodo.' : `${abono ? 'Abonaste a una meta este periodo (+5).' : 'Abona a una cajita con meta este periodo para +5.'} ${logradas ? `Metas logradas: ${logradas}.` : 'Completa una meta para sumar más.'}` });
+
+  const total = Math.min(100, Math.max(0, parts.reduce((t, x) => t + x.pts, 0) - pen));
+  return { total, penalty: pen, parts, ingresoMensual: inc, flujo: fl };
 }
 
 // ---------- plan de acción importado (JSON padreRicoPlan) ----------

@@ -132,6 +132,12 @@ dialog form>.actions:last-child{position:sticky;bottom:calc(-18px - env(safe-are
 .nudge{display:flex;align-items:center;gap:12px;background:var(--sage-l);border:1px solid #CFDDD5;border-radius:var(--r);padding:12px 12px 12px 14px;margin-bottom:12px}
 .nudge>.ico{color:var(--sage)}
 .nudge>span{flex:1;min-width:0;font-size:15px}
+button.fila{background:none;border:0;border-radius:0;color:inherit;font:inherit;font-weight:400;text-align:left;justify-content:space-between;padding:6px 0;min-height:44px;width:100%}
+button.fila:hover{background:none}
+button.fila:active{background:var(--bg);transform:none}
+button.row.fila{border-top:1px solid var(--line)}
+.row.desg+button.row.fila{border-top:0}
+.fila .end>.ico{color:#8A847B;margin-left:-4px}
 .row.desg{min-height:0;padding:10px 0 0;font-weight:600}
 .row.desg+.row{border-top:0}
 .puntaje{display:flex;align-items:center;gap:14px;width:100%;min-height:0;padding:14px 12px 14px 16px;text-align:left;color:var(--txt);font-weight:400;font-size:16px;justify-content:flex-start}
@@ -837,9 +843,9 @@ function vCuentas() {
       return `<div class="card">
         <div class="row"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(C.ACC_TYPES[a.type])} · ${rec ? `conciliada al ${fCorta(rec)}` : 'sin conciliar'}</span></div><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
         ${a.type === 'inversion' ? filasInversion(a, envs) : ''}
-        ${a.type !== 'inversion' && envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><span>${lu('coins')} ${esc(e.name)}${e.meta ? `<br><span class="muted">meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}</span>` : ''}</span><span class="end"><span class="amt">${$$(C.saldoCajita(S, e.id))}</span><button class="small ghost" data-a="cajita" data-id="${e.id}" aria-label="Mover dinero de ${esc(e.name)}">Mover</button></span></div>`).join('') : ''}
+        ${a.type !== 'inversion' && envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><button class="fila" data-a="cajita" data-id="${e.id}" aria-label="Editar ${esc(e.name)}"><span>${lu('coins')} ${esc(e.name)}${e.meta ? `<br><span class="muted">meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}</span>` : ''}</span></button><span class="end"><span class="amt">${$$(C.saldoCajita(S, e.id))}</span><button class="small ghost" data-a="cajita" data-id="${e.id}" aria-label="Mover dinero de ${esc(e.name)}">Mover</button></span></div>`).join('') : ''}
         ${progs.length ? `<div class="row desg"><span class="muted">Desglose</span></div>` : ''}
-        ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<div class="row"><span>${lu('calendar')} ${esc(g.name.split(' · ').pop())}<br><span class="muted">${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}</span></span><span class="amt">${$$(fin ? g.amount * n : g.amount)}</span></div>`; }).join('')}
+        ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<button class="row fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}"><span>${lu('calendar')} ${esc(g.name.split(' · ').pop())}<br><span class="muted">${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}</span></span><span class="end"><span class="amt">${$$(fin ? g.amount * n : g.amount)}</span>${lu('chevron-right', 18)}</span></button>`; }).join('')}
         ${(() => { // lo que debe la persona y aún no tiene fecha de cobro
           if (!cobro) return '';
           const resto = s - progs.reduce((t, { s: g, ps }) => t + (g.freq === 'unico' || g.count || g.end ? g.amount * ps.length : 0), 0);

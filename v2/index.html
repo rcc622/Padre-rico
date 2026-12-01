@@ -132,6 +132,8 @@ dialog form>.actions:last-child{position:sticky;bottom:calc(-18px - env(safe-are
 .nudge{display:flex;align-items:center;gap:12px;background:var(--sage-l);border:1px solid #CFDDD5;border-radius:var(--r);padding:12px 12px 12px 14px;margin-bottom:12px}
 .nudge>.ico{color:var(--sage)}
 .nudge>span{flex:1;min-width:0;font-size:15px}
+.row.desg{min-height:0;padding:10px 0 0;font-weight:600}
+.row.desg+.row{border-top:0}
 .tope+.tope{margin-top:14px}
 .tope .row{min-height:0;padding:0 0 4px}
 
@@ -592,14 +594,21 @@ function vCuentas() {
     return `<h2>${n}</h2>${cs.map(a => {
       const s = C.saldo(S, a.id), envs = S.envelopes.filter(e => e.accountId === a.id && !e.archivada);
       // Un renglón por cada compra o pago programado hacia esta cuenta: qué es, cuánto falta y cuándo toca.
-      const progs = Object.values(pendTodos.filter(p => p.prog.to === a.id).reduce((m, p) => ((m[p.prog.id] ??= { s: p.prog, ps: [] }).ps.push(p), m), {}));
+      const cobro = a.type === 'porCobrar';
+      const progs = Object.values(pendTodos.filter(p => (cobro ? p.prog.from === a.id : C.esPasivo(a) && p.prog.to === a.id)).reduce((m, p) => ((m[p.prog.id] ??= { s: p.prog, ps: [] }).ps.push(p), m), {}));
       const rec = C.cerradoHasta(S, a.id);
       return `<div class="card">
         <div class="row"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(C.ACC_TYPES[a.type])} · ${rec ? `conciliada al ${fCorta(rec)}` : 'sin conciliar'}</span></div><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
         ${envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><span>${lu('coins')} ${esc(e.name)}${e.meta ? `<br><span class="muted">meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}</span>` : ''}</span><span class="end"><span class="amt">${$$(C.saldoCajita(S, e.id))}</span><button class="small ghost" data-a="cajita" data-id="${e.id}" aria-label="Mover dinero de ${esc(e.name)}">Mover</button></span></div>`).join('') : ''}
-        ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length; return `<div class="row"><span>${lu('calendar')} ${esc(g.name.split(' · ').pop())}<br><span class="muted">${fin ? (n > 1 ? `faltan ${n} pagos de ${$$(g.amount)}` : g.freq === 'unico' ? 'pago único' : 'falta 1 pago') : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}</span></span><span class="amt">${$$(fin ? g.amount * n : g.amount)}</span></div>`; }).join('')}
+        ${progs.length ? `<div class="row desg"><span class="muted">Desglose</span></div>` : ''}
+        ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<div class="row"><span>${lu('calendar')} ${esc(g.name.split(' · ').pop())}<br><span class="muted">${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}</span></span><span class="amt">${$$(fin ? g.amount * n : g.amount)}</span></div>`; }).join('')}
+        ${(() => { // lo que debe la persona y aún no tiene fecha de cobro
+          if (!cobro) return '';
+          const resto = s - progs.reduce((t, { s: g, ps }) => t + (g.freq === 'unico' || g.count || g.end ? g.amount * ps.length : 0), 0);
+          return progs.length && resto > 0 ? `<div class="row"><span>Sin fecha de cobro</span><span class="amt">${$$(resto)}</span></div>` : '';
+        })()}
         <div class="actions" style="margin-top:10px"><button class="small ghost" data-a="conciliar" data-id="${a.id}" aria-label="Conciliar ${esc(a.name)}">Conciliar</button>
-        ${C.esPasivo(a) ? '' : `<button class="small ghost" data-a="nuevaCajita" data-id="${a.id}" aria-label="Nueva cajita en ${esc(a.name)}">${lu('plus')} Cajita</button>`}
+        ${cobro ? `<button class="small ghost" data-a="nuevoCobro" data-id="${a.id}" aria-label="Programar un cobro de ${esc(a.name)}">${lu('plus')} Cobro</button>` : C.esPasivo(a) ? `<button class="small ghost" data-a="nuevoPagoDeuda" data-id="${a.id}" aria-label="Programar un pago a ${esc(a.name)}">${lu('plus')} Pago</button>` : `<button class="small ghost" data-a="nuevaCajita" data-id="${a.id}" aria-label="Nueva cajita en ${esc(a.name)}">${lu('plus')} Cajita</button>`}
         <button class="small ghost" data-a="editarCuenta" data-id="${a.id}" aria-label="Editar ${esc(a.name)}">Editar</button></div></div>`;
     }).join('')}`;
   }).join('')}
@@ -737,11 +746,11 @@ function formCuenta(a = null, pre = {}) {
     }, $('#err', d));
   });
 }
-function formProg(s = null) {
-  const v = { name: '', kind: 'gasto', freq: 'mensual', days: [15], start: HOY(), amount: 0, ...s };
+function formProg(s = null, pre = {}) {
+  const v = { name: '', kind: 'gasto', freq: 'mensual', days: [15], start: HOY(), amount: 0, ...pre, ...s };
   const d = abrir(`<form id="fp" novalidate><h2 id="dlgTitle">${s ? 'Editar' : 'Nuevo'} pago programado</h2>
     <label for="pn">Nombre</label><input id="pn" required value="${esc(v.name)}" placeholder="Renta, Salario, Colegio…">
-    <label for="pk">Tipo</label><select id="pk"><option value="gasto" ${v.kind === 'gasto' ? 'selected' : ''}>Gasto</option><option value="ingreso" ${v.kind === 'ingreso' ? 'selected' : ''}>Ingreso</option><option value="transfer" ${v.kind === 'transfer' ? 'selected' : ''}>Pago a deuda / ahorro</option></select>
+    <label for="pk">Tipo</label><select id="pk"><option value="gasto" ${v.kind === 'gasto' ? 'selected' : ''}>Gasto</option><option value="ingreso" ${v.kind === 'ingreso' ? 'selected' : ''}>Ingreso</option><option value="transfer" ${v.kind === 'transfer' ? 'selected' : ''}>Pago a deuda, ahorro o cobro</option></select>
     <label for="pm">Monto</label><input id="pm" inputmode="decimal" value="${v.amount ? v.amount / 100 : ''}">
     <div id="pcuentas"></div>
     <label for="pf">Frecuencia</label><select id="pf">${[['mensual', 'Mensual / quincenal (días del mes)'], ['semanal', 'Semanal'], ['unico', 'Una sola vez']].map(([k, n]) => `<option value="${k}" ${k === v.freq ? 'selected' : ''}>${n}</option>`).join('')}</select>
@@ -941,6 +950,8 @@ const ACC = {
     if (confirm(`¿Borrar los ${n} gastos de historial importados de la v1? No afecta saldos ni tus movimientos reales.`)) set({ ...S, txs: S.txs.filter(t => !t.hist) }, 'Historial borrado');
   },
   nuevoProg: () => formProg(),
+  nuevoPagoDeuda: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', to: id, from: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*TDC$/i, '') + ' · ' }),
+  nuevoCobro: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', from: id, to: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*me debe$/i, '') + ' · ' }),
   editarProg: ({ id }) => formProg(S.schedules.find(s => s.id === id)),
   guardarAjustes: () => intentar(() => {
     const h = C.toCents($('#th').value), sl = C.toCents($('#ts').value), sp = Number($('#sp').value);

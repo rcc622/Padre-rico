@@ -164,6 +164,11 @@ function erroresForma(S, t) {
   if (t.kind === 'gasto' && !byId(S.cats, t.cat)) e.push('Elige una categoría.');
   if (t.kind === 'ingreso' && !INCOME_TYPES[t.incomeType]) e.push('Elige el tipo de ingreso.');
   if (t.parcial && !(t.kind === 'ingreso' && t.schedRef)) e.push('Solo un ingreso programado puede registrarse por partes.');
+  if (t.acciones != null) {
+    if (!(Number.isFinite(t.acciones) && t.acciones > 0)) e.push('Número de acciones inválido.');
+    if (t.kind !== 'transfer' || !(t.envTo || t.envFrom)) e.push('Las acciones van en una compra o venta de una posición (cajita de inversión).');
+  }
+  if (t.mv && t.kind !== 'ajuste') e.push('Solo un ajuste puede ser valuación de mercado.');
   if (t.envFrom && byId(S.envelopes, t.envFrom)?.accountId !== t.from) e.push('La cajita de origen no pertenece a esa cuenta.');
   if (t.envTo && byId(S.envelopes, t.envTo)?.accountId !== t.to) e.push('La cajita destino no pertenece a esa cuenta.');
   return e;
@@ -176,7 +181,7 @@ export function cerradoHasta(S, accId) {
 function erroresCierre(S, t) {
   if (t.hist) return [];
   return [t.from, t.to].filter(Boolean).filter(id => t.date <= cerradoHasta(S, id))
-    .map(id => `${cuenta(S, id)?.name} está conciliada hasta ${cerradoHasta(S, id)}. Registra la corrección con fecha posterior.`);
+    .map(id => `${cuenta(S, id)?.name} está conciliada hasta ${cerradoHasta(S, id)}. Usa una fecha posterior, o deshaz la conciliación en Cuentas → ${cuenta(S, id)?.name} → Conciliar.`);
 }
 
 // Recorre el historial completo y revisa que nada quede en negativo donde no puede.
@@ -340,8 +345,28 @@ export function conciliar(S, accId, fecha, saldoReal, nota = '') {
   const dif = saldoReal - calc;
   let N = S;
   if (dif) N = agregar(N, { kind: 'ajuste', date: fecha, amount: Math.abs(dif), [dif > 0 ? 'to' : 'from']: accId, note: nota || 'Ajuste de conciliación' });
-  N = { ...N, recons: [...N.recons, { id: uid(), accountId: accId, date: fecha, saldo: saldoReal, calculado: calc }] };
+  N = { ...N, recons: [...N.recons, { id: uid(), accountId: accId, date: fecha, saldo: saldoReal, calculado: calc, ajusteId: dif ? N.txs.at(-1).id : null }] };
   return { S: N, diferencia: dif };
+}
+// La última conciliación de una cuenta y el ajuste que creó (conciliaciones viejas no guardaban
+// ajusteId: se reconoce por cuenta, fecha, dirección y monto).
+export function ultimaConciliacion(S, accId) {
+  const r = S.recons.filter(x => x.accountId === accId).sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+  if (!r) return null;
+  const dif = r.saldo - r.calculado;
+  const ajuste = r.ajusteId ? byId(S.txs, r.ajusteId)
+    : dif ? S.txs.find(t => t.kind === 'ajuste' && !t.mv && t.date === r.date && t.amount === Math.abs(dif) && (dif > 0 ? t.to === accId : t.from === accId)) : null;
+  return { recon: r, ajuste: ajuste ?? null };
+}
+// Deshace la última conciliación: quita el cierre y su ajuste. Opcional: en su lugar registra el
+// depósito real que explicaba la diferencia (p. ej. débito → inversión), todo en un solo paso.
+export function deshacerConciliacion(S, accId, { deposito } = {}) {
+  const u = ultimaConciliacion(S, accId);
+  if (!u) throw new Error('Esta cuenta no está conciliada.');
+  let N = { ...S, recons: S.recons.filter(r => r !== u.recon), txs: S.txs.filter(t => t !== u.ajuste) };
+  const nuevos = deposito ? [{ id: uid(), kind: 'transfer', from: deposito.from, to: accId, amount: deposito.monto, date: deposito.fecha, note: deposito.note || 'Depósito' }] : [];
+  N = { ...N, txs: [...N.txs, ...nuevos] };
+  return commit(N, N, nuevos);
 }
 
 // ---------- programados: fijos, cuotas e ingresos esperados ----------
@@ -604,6 +629,71 @@ export function chequeos(S) {
     if (u > 0.9) avisos.push(`${a.name}: usas el ${Math.round(u * 100)}% de tu límite.`);
   }
   return avisos;
+}
+
+// ---------- inversiones ----------
+// Una cuenta tipo 'inversion' (IBKR, GBM…) es el portafolio. Su saldo libre = efectivo sin invertir;
+// cada cajita = una posición (Google, SCHD…).
+//   · Depositar: transfer débito → inversión (sin cajita). Sale de tu periodo.
+//   · Comprar / vender: transfer dentro de la misma cuenta (libre ↔ cajita) con `acciones` (admite
+//     fracción). No toca débito/efectivo, así que no mueve tu periodo.
+//   · Valor actual: ajuste con `mv: true` sobre la cajita. Mueve patrimonio, nunca el periodo
+//     (reporteQuincena solo mira cuentas líquidas).
+// Acciones e invertido se DERIVAN de los movimientos (costo promedio); no se guardan.
+export const esValuacion = t => t.kind === 'ajuste' && !!t.mv;
+export function posicion(S, envId, hasta = '9999-12-31') {
+  let acciones = 0, invertido = 0, valuado = false;
+  const lista = S.txs.map((t, i) => [t, i])
+    .filter(([t]) => !t.hist && t.date <= hasta && (t.envTo === envId || t.envFrom === envId))
+    .sort((a, b) => a[0].date.localeCompare(b[0].date) || a[1] - b[1]);
+  for (const [t] of lista) {
+    if (esValuacion(t)) { valuado = true; continue; }
+    if (t.envTo === envId && t.envFrom !== envId) { acciones += t.acciones ?? 0; invertido += t.amount; continue; }
+    if (t.envFrom === envId && t.envTo !== envId) {
+      const q = t.acciones ?? 0;
+      if (q > 0 && acciones > 0) {
+        const sq = Math.min(q, acciones);
+        invertido -= Math.round(invertido * sq / acciones);
+        acciones -= sq;
+      } else invertido -= t.amount; // regresaste dinero sin decir acciones: baja lo invertido
+      if (acciones < 1e-9) acciones = 0;
+      invertido = Math.max(0, invertido);
+    }
+  }
+  const valor = saldoCajita(S, envId, hasta);
+  return { acciones, invertido, valor, ganancia: valor - invertido, valuado };
+}
+function cajitaInversion(S, envId) {
+  const e = byId(S.envelopes, envId);
+  if (!e || cuenta(S, e.accountId)?.type !== 'inversion') throw new Error('Esa posición no es de una cuenta de inversión.');
+  return e;
+}
+export function comprar(S, { accountId, envId, nombre, monto, acciones, fecha }) {
+  if (cuenta(S, accountId)?.type !== 'inversion') throw new Error('Elige una cuenta de inversión.');
+  if (!(acciones > 0)) throw new Error('Escribe cuántas acciones compraste (puede ser fracción, ej. 0.25).');
+  let N = S, id = envId;
+  if (!id) {
+    const ya = S.envelopes.find(e => e.accountId === accountId && !e.archivada && e.name.trim().toLowerCase() === (nombre ?? '').trim().toLowerCase());
+    if (ya) id = ya.id;
+    else { N = agregarCajita(N, { name: nombre, accountId }); id = N.envelopes.at(-1).id; }
+  }
+  const e = cajitaInversion(N, id);
+  return agregar(N, { kind: 'transfer', from: accountId, to: accountId, envTo: id, amount: monto, acciones, date: fecha, note: `Compra ${e.name}` });
+}
+export function vender(S, { envId, monto, acciones, fecha }) {
+  const e = cajitaInversion(S, envId);
+  const p = posicion(S, envId);
+  if (!(acciones > 0)) throw new Error('Escribe cuántas acciones vendiste.');
+  if (acciones > p.acciones + 1e-9) throw new Error(`Solo tienes ${+p.acciones.toFixed(6)} acciones de ${e.name}.`);
+  return agregar(S, { kind: 'transfer', from: e.accountId, to: e.accountId, envFrom: envId, amount: monto, acciones, date: fecha, note: `Venta ${e.name}` });
+}
+// Lleva la posición a su valor de mercado de hoy con un ajuste (solo patrimonio).
+export function valuar(S, envId, valor, fecha) {
+  const e = cajitaInversion(S, envId);
+  if (!Number.isInteger(valor) || valor < 0) throw new Error('Valor inválido.');
+  const dif = valor - saldoCajita(S, envId, fecha);
+  if (!dif) return S;
+  return agregar(S, { kind: 'ajuste', mv: true, amount: Math.abs(dif), date: fecha, note: `Valor de mercado · ${e.name}`, [dif > 0 ? 'to' : 'from']: e.accountId, [dif > 0 ? 'envTo' : 'envFrom']: envId });
 }
 
 // ---------- bitácora de horas extra ----------

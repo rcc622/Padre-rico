@@ -577,6 +577,9 @@ function formMov(tx = null, pre = {}) {
     const pintaCajitas = () => {
       if ($('#cj', d)) $('#cj', d).innerHTML = cajitas('ef', $('#fr', d)?.value, v.envFrom, 'De la cajita');
       if ($('#cj2', d)) $('#cj2', d).innerHTML = cajitas('et', $('#to', d)?.value, v.envTo, 'A la cajita');
+      // Compra o venta de una posición: número de acciones (opcional).
+      if ($('#cj2', d) && [acc($('#fr', d)?.value), acc($('#to', d)?.value)].some(a => a?.type === 'inversion') && S.envelopes.some(e => [$('#fr', d)?.value, $('#to', d)?.value].includes(e.accountId)))
+        $('#cj2', d).insertAdjacentHTML('beforeend', `<label for="acn">Acciones (opcional, si compraste o vendiste)</label><input id="acn" inputmode="decimal" value="${v.acciones ?? ''}" placeholder="0.25">`);
     };
     if (tipo === 'gasto') {
       // La categoría se llena sola con la del último gasto de ese concepto, salvo que ya la hayas elegido a mano.
@@ -610,7 +613,11 @@ function formMov(tx = null, pre = {}) {
       const t = { kind: tipo, amount, date, note: val('n') };
       if (tipo === 'gasto') Object.assign(t, { cat: val('c'), from: val('fr'), envFrom: val('ef') });
       if (tipo === 'ingreso') Object.assign(t, { incomeType: val('it'), to: val('to') });
-      if (tipo === 'transfer') Object.assign(t, { from: val('fr'), to: val('to'), envFrom: val('ef'), envTo: val('et') });
+      if (tipo === 'transfer') {
+        Object.assign(t, { from: val('fr'), to: val('to'), envFrom: val('ef'), envTo: val('et') });
+        const an = val('acn');
+        if (an) t.acciones = Number(an.replace(',', '.')); else if (tx) t.acciones = null;
+      }
       if (tipo === 'reembolso') Object.assign(t, { to: val('to'), cat: val('c') });
       Object.keys(t).forEach(k => t[k] === undefined && delete t[k]);
       if (tx) set(C.editar(S, tx.id, { ...t, envFrom: t.envFrom ?? null, envTo: t.envTo ?? null }), 'Guardado');
@@ -695,6 +702,84 @@ function verHoras() {
   }));
 }
 
+// ---------- inversiones ----------
+const fAcc = n => (+n.toFixed(6)).toLocaleString('es-MX', { maximumFractionDigits: 6 });
+function filasInversion(a, envs) {
+  const libre = C.saldoLibre(S, a.id);
+  return `<div class="row"><span>Efectivo sin invertir<br><span class="muted">listo para comprar acciones</span></span><b>${$$(libre)}</b></div>`
+    + envs.map(e => {
+      const p = C.posicion(S, e.id);
+      const det = [p.acciones ? `${fAcc(p.acciones)} ${p.acciones === 1 ? 'acción' : 'acciones'}` : 'sin # de acciones', `invertiste ${$$(p.invertido)}`].join(' · ');
+      const gan = p.valuado && p.invertido ? `<br><span class="${p.ganancia >= 0 ? 'pos' : 'neg'}">${$$(p.ganancia, { signo: true })} (${(p.ganancia / p.invertido * 100).toFixed(1)}%)</span>` : '';
+      return `<div class="row"><span>${lu('trending-up')} <b>${esc(e.name)}</b><br><span class="muted">${det}</span></span>
+        <span class="end"><span class="amt" style="text-align:right">${$$(p.valor)}${gan}</span>
+        <button class="small ghost" data-a="invComprar" data-id="${a.id}" data-env="${e.id}" aria-label="Comprar más ${esc(e.name)}">${lu('plus')}</button>
+        ${p.valor > 0 ? `<button class="small ghost" data-a="invVender" data-id="${e.id}" aria-label="Vender ${esc(e.name)}">Vender</button>` : ''}</span></div>`;
+    }).join('');
+}
+function formComprar(a, envId) {
+  const envs = S.envelopes.filter(e => e.accountId === a.id && !e.archivada), libre = C.saldoLibre(S, a.id);
+  const d = abrir(`<form id="fc" novalidate><h2 id="dlgTitle">Comprar acciones</h2>
+    <p class="muted">Usa el efectivo sin invertir de ${esc(a.name)} (<b>${$$(libre)}</b>). No toca tu ${nomP()}: ese dinero ya salió cuando lo depositaste.</p>
+    <label for="cp">Empresa o ETF</label><select id="cp">${envs.map(e => `<option value="${e.id}" ${e.id === envId ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}<option value="" ${envs.length ? '' : 'selected'}>➕ Nueva…</option></select>
+    <div id="cpn"><label for="cnm">Nombre</label><input id="cnm" maxlength="40" placeholder="Google, SCHD, VOO…"></div>
+    <div class="grid2"><div><label for="cm">Invertiste ($)</label><input id="cm" inputmode="decimal" placeholder="0.00"></div><div><label for="ca">Acciones</label><input id="ca" inputmode="decimal" placeholder="0.25"></div></div>
+    <p class="muted">Acciones completas o fracción: 2, 0.25 (un cuarto de acción), 1.5…</p>
+    <label for="cf">Fecha</label><input id="cf" type="date" value="${HOY()}">
+    <p class="err" id="err" role="alert"></p>
+    <div class="actions"><button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Registrar compra</button></div></form>`);
+  const nueva = () => { $('#cpn', d).style.display = $('#cp', d).value ? 'none' : ''; };
+  $('#cp', d).addEventListener('change', nueva); nueva();
+  $('#fc', d).addEventListener('submit', ev => {
+    ev.preventDefault();
+    intentar(() => {
+      const envId2 = $('#cp', d).value || null, nombre = $('#cnm', d).value.trim();
+      if (!envId2 && !nombre) throw new Error('Escribe el nombre de la empresa o ETF.');
+      const acciones = Number(String($('#ca', d).value).replace(',', '.'));
+      set(C.comprar(S, { accountId: a.id, envId: envId2, nombre, monto: cent($('#cm', d).value), acciones, fecha: $('#cf', d).value || HOY() }), 'Compra registrada');
+      d.close();
+    }, $('#err', d));
+  });
+  setTimeout(() => $(envId ? '#cm' : '#cp', d)?.focus(), 50);
+}
+function formVender(e) {
+  const p = C.posicion(S, e.id);
+  const d = abrir(`<form id="fv" novalidate><h2 id="dlgTitle">Vender ${esc(e.name)}</h2>
+    <p class="muted">Tienes ${fAcc(p.acciones)} acciones (${$$(p.valor)}). El dinero queda como efectivo sin invertir en ${esc(acc(e.accountId).name)}; para traerlo a tu banco usa Mover / pagar.</p>
+    <div class="grid2"><div><label for="vm">Recibiste ($)</label><input id="vm" inputmode="decimal" placeholder="0.00"></div><div><label for="va">Acciones vendidas</label><input id="va" inputmode="decimal" value="${p.acciones ? +p.acciones.toFixed(6) : ''}"></div></div>
+    <label for="vf">Fecha</label><input id="vf" type="date" value="${HOY()}">
+    <p class="err" id="err" role="alert"></p>
+    <div class="actions"><button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Registrar venta</button></div></form>`);
+  $('#fv', d).addEventListener('submit', ev => {
+    ev.preventDefault();
+    intentar(() => {
+      const acciones = Number(String($('#va', d).value).replace(',', '.'));
+      set(C.vender(S, { envId: e.id, monto: cent($('#vm', d).value), acciones, fecha: $('#vf', d).value || HOY() }), 'Venta registrada');
+      d.close();
+    }, $('#err', d));
+  });
+}
+function formValor(a) {
+  const envs = S.envelopes.filter(e => e.accountId === a.id && !e.archivada);
+  const d = abrir(`<form id="fval" novalidate><h2 id="dlgTitle">Valor actual · ${esc(a.name)}</h2>
+    <p class="muted">Escribe cuánto vale <b>hoy</b> cada posición según tu app del broker, en pesos. Solo mueve tu patrimonio; no toca tu ${nomP()}.</p>
+    ${envs.map(e => { const p = C.posicion(S, e.id); return `<div class="row"><label for="vv_${e.id}" style="margin:0;flex:1;color:var(--txt);font-size:16px">${esc(e.name)}<br><span class="muted">invertiste ${$$(p.invertido)}</span></label><input id="vv_${e.id}" data-env="${e.id}" inputmode="decimal" style="width:130px" value="${(p.valor / 100).toFixed(2)}"></div>`; }).join('')}
+    <p class="err" id="err" role="alert"></p>
+    <div class="actions"><button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Guardar valor</button></div></form>`);
+  $('#fval', d).addEventListener('submit', ev => {
+    ev.preventDefault();
+    intentar(() => {
+      let N = S;
+      for (const i of d.querySelectorAll('[data-env]')) {
+        const v = C.toCents(i.value);
+        if (!(v >= 0)) throw new Error('Revisa los valores.');
+        N = C.valuar(N, i.dataset.env, v, HOY());
+      }
+      set(N, 'Valor actualizado'); d.close();
+    }, $('#err', d));
+  });
+}
+
 // ---------- cuentas ----------
 function vCuentas() {
   const grupos = [['Disponible', C.LIQUIDAS], ['Ahorro e inversión', ['ahorro', 'inversion']], ['Te deben', ['porCobrar']], ['Tarjetas y deudas', C.PASIVOS]];
@@ -711,10 +796,12 @@ function vCuentas() {
       const rec = C.cerradoHasta(S, a.id);
       return `<div class="card">
         <div class="row"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(C.ACC_TYPES[a.type])} · ${rec ? `conciliada al ${fCorta(rec)}` : 'sin conciliar'}</span></div><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
-        ${envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><span>${lu('coins')} ${esc(e.name)}${e.meta ? `<br><span class="muted">meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}</span>` : ''}</span><span class="end"><span class="amt">${$$(C.saldoCajita(S, e.id))}</span><button class="small ghost" data-a="cajita" data-id="${e.id}" aria-label="Mover dinero de ${esc(e.name)}">Mover</button></span></div>`).join('') : ''}
+        ${a.type === 'inversion' ? filasInversion(a, envs) : ''}
+        ${a.type !== 'inversion' && envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><span>${lu('coins')} ${esc(e.name)}${e.meta ? `<br><span class="muted">meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}</span>` : ''}</span><span class="end"><span class="amt">${$$(C.saldoCajita(S, e.id))}</span><button class="small ghost" data-a="cajita" data-id="${e.id}" aria-label="Mover dinero de ${esc(e.name)}">Mover</button></span></div>`).join('') : ''}
         ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length; return `<div class="row"><span>${lu('calendar')} ${esc(g.name.split(' · ').pop())}<br><span class="muted">${fin ? (n > 1 ? `faltan ${n} pagos de ${$$(g.amount)}` : g.freq === 'unico' ? 'pago único' : 'falta 1 pago') : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}</span></span><span class="amt">${$$(fin ? g.amount * n : g.amount)}</span></div>`; }).join('')}
         <div class="actions" style="margin-top:10px"><button class="small ghost" data-a="conciliar" data-id="${a.id}" aria-label="Conciliar ${esc(a.name)}">Conciliar</button>
-        ${C.esPasivo(a) ? '' : `<button class="small ghost" data-a="nuevaCajita" data-id="${a.id}" aria-label="Nueva cajita en ${esc(a.name)}">${lu('plus')} Cajita</button>`}
+        ${a.type === 'inversion' ? `<button class="small" data-a="invDepositar" data-id="${a.id}">Depositar</button><button class="small ghost" data-a="invComprar" data-id="${a.id}">Comprar</button>${envs.length ? `<button class="small ghost" data-a="invValor" data-id="${a.id}">Valor actual</button>` : ''}`
+          : C.esPasivo(a) ? '' : `<button class="small ghost" data-a="nuevaCajita" data-id="${a.id}" aria-label="Nueva cajita en ${esc(a.name)}">${lu('plus')} Cajita</button>`}
         <button class="small ghost" data-a="editarCuenta" data-id="${a.id}" aria-label="Editar ${esc(a.name)}">Editar</button></div></div>`;
     }).join('')}`;
   }).join('')}
@@ -907,7 +994,28 @@ function formConciliar(a) {
     <label for="rn">Nota del ajuste</label><input id="rn" placeholder="Ej. intereses, cargo que no anoté">
     <p class="err" id="err" role="alert"></p>
     <p class="muted">Después de conciliar, lo anterior a esta fecha queda cerrado. Si algo estaba mal, se corrige con un movimiento de hoy.</p>
-    <div class="actions"><button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Conciliar</button></div></form>`);
+    <div class="actions"><button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Conciliar</button></div>
+    ${(() => {
+      const u = C.ultimaConciliacion(S, a.id);
+      if (!u) return '';
+      const aj = u.ajuste, entra = aj && aj.to === a.id;
+      const deb = cuentasActivas(x => C.LIQUIDAS.includes(x.type) && x.id !== a.id);
+      return `<details style="margin-top:16px"><summary>Deshacer la conciliación del ${fCorta(u.recon.date)}</summary>
+        <p class="muted">Quita el cierre${aj ? ` y su ajuste de <b>${$$(aj.amount, { signo: entra })}</b>${entra ? '' : ' (salida)'}` : ''}. Úsalo si conciliaste para "poner" dinero que en realidad llegó con un depósito que no anotaste.</p>
+        ${aj && entra && deb.length ? `<label class="chk" style="border:0"><input type="checkbox" id="udep" checked><span>Ese dinero vino de un depósito: regístralo en su lugar</span></label>
+          <div id="udepf"><label for="ufr">Salió de</label><select id="ufr">${deb.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
+          <div class="grid2"><div><label for="um">Monto que salió</label><input id="um" inputmode="decimal" value="${(aj.amount / 100).toFixed(2)}"></div><div><label for="uf">Fecha</label><input id="uf" type="date" value="${u.recon.date}"></div></div>
+          <label for="un">Concepto</label><input id="un" value="Depósito a ${esc(a.name)}"></div>` : ''}
+        <p class="err" id="uerr" role="alert"></p>
+        <div class="actions"><button type="button" class="danger" id="udo">Deshacer conciliación</button></div></details>`;
+    })()}</form>`);
+  $('#udep', d)?.addEventListener('change', e => { $('#udepf', d).style.display = e.target.checked ? '' : 'none'; });
+  $('#udo', d)?.addEventListener('click', () => {
+    if (intentar(() => {
+      const dep = $('#udep', d)?.checked ? { from: $('#ufr', d).value, monto: cent($('#um', d).value), fecha: $('#uf', d).value, note: $('#un', d).value.trim() } : null;
+      set(C.deshacerConciliacion(S, a.id, { deposito: dep }), dep ? `Conciliación deshecha: depósito de ${$$(dep.monto)} registrado` : 'Conciliación deshecha');
+    }, $('#uerr', d))) d.close();
+  });
   $('#rf', d).addEventListener('change', () => { const c = C.saldo(S, a.id, $('#rf', d).value); $('#rcalc', d).textContent = 'La app calcula: ' + $$(C.esPasivo(a) ? -c : c); });
   $('#fcc', d).addEventListener('submit', e => {
     e.preventDefault();
@@ -1052,6 +1160,10 @@ const ACC = {
   editarCuenta: ({ id }) => formCuenta(acc(id)),
   conciliar: ({ id }) => formConciliar(acc(id)),
   nuevaCajita: ({ id }) => formCajita(null, id),
+  invDepositar: ({ id }) => formMov(null, { kind: 'transfer', from: cuentasActivas(a => a.type === 'debito')[0]?.id, to: id, note: `Depósito a ${acc(id).name}` }),
+  invComprar: ({ id, env }) => formComprar(acc(id), env),
+  invVender: ({ id }) => formVender(S.envelopes.find(e => e.id === id)),
+  invValor: ({ id }) => formValor(acc(id)),
   repartir: () => formRepartir(),
   buscar: (_, el) => { buscaMov = el.value.trim().toLowerCase(); render(); },
   cajita: ({ id }) => formCajita(S.envelopes.find(e => e.id === id)),

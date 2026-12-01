@@ -460,3 +460,84 @@ test('bitácora de horas extra: suma, corte y pago sin tocar saldos', () => {
   assert.equal(C.patrimonio(S), pat, 'la bitácora nunca mueve dinero');
   assert.equal(C.validarRespaldo(JSON.parse(JSON.stringify(S))).horas.length, 2);
 });
+
+test('inversiones: depositar, comprar por fracción, valuar y vender sin tocar el periodo', () => {
+  let S = base();
+  S = C.agregarCuenta(S, { name: 'IBKR', type: 'inversion', fecha: '2026-11-30' });
+  const deb = id(S, 'Débito'), ib = id(S, 'IBKR');
+  const q = C.periodo('2026-12-01');
+  // Depósito: sí sale del periodo.
+  S = C.agregar(S, { kind: 'transfer', from: deb, to: ib, amount: 200000, date: '2026-12-01', note: 'Depósito' });
+  const r0 = C.reporteQuincena(S, q);
+  assert.ok(r0.cuadra);
+  // Compra con posición nueva y fracción de acción.
+  S = C.comprar(S, { accountId: ib, nombre: 'Google', monto: 60000, acciones: 0.25, fecha: '2026-12-01' });
+  const g = S.envelopes.find(e => e.name === 'Google').id;
+  // Mismo nombre reutiliza la posición.
+  S = C.comprar(S, { accountId: ib, nombre: 'google', monto: 40000, acciones: 0.15, fecha: '2026-12-02' });
+  assert.equal(S.envelopes.filter(e => e.accountId === ib).length, 1);
+  let p = C.posicion(S, g);
+  assert.ok(Math.abs(p.acciones - 0.4) < 1e-9);
+  assert.deepEqual([p.invertido, p.valor, p.ganancia], [100000, 100000, 0]);
+  assert.equal(C.saldoLibre(S, ib), 100000, 'efectivo sin invertir');
+  // No alcanza el efectivo del broker.
+  assert.throws(() => C.comprar(S, { accountId: ib, envId: g, monto: 150000, acciones: 1, fecha: '2026-12-02' }), /cajitas sumarían/);
+  assert.throws(() => C.comprar(S, { accountId: ib, envId: g, monto: 1000, acciones: 0, fecha: '2026-12-02' }), /acciones/);
+  // Valuación: sube patrimonio, no el periodo.
+  const pat = C.patrimonio(S), cierre = C.reporteQuincena(S, q).cierre;
+  S = C.valuar(S, g, 115000, '2026-12-03');
+  p = C.posicion(S, g);
+  assert.deepEqual([p.valor, p.invertido, p.ganancia, p.valuado], [115000, 100000, 15000, true]);
+  assert.equal(C.patrimonio(S), pat + 15000);
+  assert.equal(C.reporteQuincena(S, q).cierre, cierre);
+  assert.ok(C.reporteQuincena(S, q).cuadra);
+  assert.equal(C.valuar(S, g, 115000, '2026-12-03'), S, 'sin cambio no crea movimiento');
+  // Venta de la mitad: costo promedio.
+  S = C.vender(S, { envId: g, monto: 57500, acciones: 0.2, fecha: '2026-12-04' });
+  p = C.posicion(S, g);
+  assert.ok(Math.abs(p.acciones - 0.2) < 1e-9);
+  assert.deepEqual([p.invertido, p.valor], [50000, 57500]);
+  assert.equal(C.saldoLibre(S, ib), 157500);
+  assert.throws(() => C.vender(S, { envId: g, monto: 1, acciones: 1, fecha: '2026-12-04' }), /Solo tienes/);
+  assert.equal(C.reporteQuincena(S, q).cierre, cierre, 'comprar, valuar y vender no mueven el periodo');
+  // Validaciones de forma.
+  assert.throws(() => C.agregar(S, { kind: 'transfer', from: deb, to: ib, amount: 100, acciones: 1, date: '2026-12-05' }), /posición/);
+  assert.throws(() => C.agregar(S, { kind: 'ingreso', incomeType: 'otro', to: deb, amount: 100, mv: true, date: '2026-12-05' }), /valuación/);
+  assert.throws(() => C.comprar(S, { accountId: deb, nombre: 'X', monto: 1, acciones: 1, fecha: '2026-12-05' }), /inversión/);
+  // Cajita vieja sin acciones registradas (lo que ya tenías): invertido = lo apartado.
+  S = C.agregarCajita(S, { name: 'SCHD', accountId: ib });
+  const sc = S.envelopes.at(-1).id;
+  S = C.agregar(S, { kind: 'transfer', from: ib, to: ib, envTo: sc, amount: 69826, date: '2026-12-05', note: 'Apartar a SCHD' });
+  assert.deepEqual([C.posicion(S, sc).acciones, C.posicion(S, sc).invertido], [0, 69826]);
+  assert.equal(C.validarRespaldo(JSON.parse(JSON.stringify(S))).txs.length, S.txs.length);
+});
+
+test('deshacer conciliación y cambiar el ajuste por el depósito real', () => {
+  let S = base();
+  S = C.agregarCuenta(S, { name: 'IBKR', type: 'inversion', fecha: '2026-11-29' });
+  const deb = id(S, 'Débito'), ib = id(S, 'IBKR');
+  // Mandaste $1,100 a IBKR pero no lo registraste: conciliar IBKR "inventó" el dinero.
+  const r = C.conciliar(S, ib, '2026-11-30', 110000);
+  S = r.S;
+  assert.equal(r.diferencia, 110000);
+  assert.equal(C.saldo(S, deb), 500000, 'débito sigue alto: el depósito nunca salió');
+  assert.throws(() => C.agregar(S, { kind: 'transfer', from: deb, to: ib, amount: 110000, date: '2026-11-30' }), /conciliada/);
+  assert.ok(C.ultimaConciliacion(S, ib).ajuste);
+  // Solo deshacer.
+  const S1 = C.deshacerConciliacion(S, ib);
+  assert.equal(C.saldo(S1, ib), 0);
+  assert.equal(C.cerradoHasta(S1, ib), '');
+  // Cambiar el ajuste por el depósito: IBKR queda igual y débito baja lo que de verdad salió.
+  const S2 = C.deshacerConciliacion(S, ib, { deposito: { from: deb, monto: 110000, fecha: '2026-11-30', note: 'Para invertir' } });
+  assert.equal(C.saldo(S2, ib), 110000);
+  assert.equal(C.saldo(S2, deb), 390000);
+  assert.ok(!S2.txs.some(t => t.kind === 'ajuste'));
+  assert.ok(C.reporteQuincena(S2, C.periodo('2026-11-30')).cuadra);
+  // Conciliación vieja sin ajusteId también se reconoce.
+  const viejo = { ...S, recons: S.recons.map(x => ({ ...x, ajusteId: undefined })) };
+  assert.equal(C.saldo(C.deshacerConciliacion(viejo, ib), ib), 0);
+  // No deja abrir un cierre de la cuenta origen.
+  const cerrado = C.conciliar(S, deb, '2026-11-30', 500000).S;
+  assert.throws(() => C.deshacerConciliacion(cerrado, ib, { deposito: { from: deb, monto: 110000, fecha: '2026-11-30' } }), /conciliada/);
+  assert.throws(() => C.deshacerConciliacion(S1, ib), /no está conciliada/);
+});

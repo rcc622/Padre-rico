@@ -70,6 +70,21 @@ export const periodoSig = (q, cfg) => periodo(addDays(q.end, 1), cfg);
 export const periodoAnt = (q, cfg) => periodo(addDays(q.start, -1), cfg);
 export const quincenaSig = periodoSig, quincenaAnt = periodoAnt;
 export const dias = q => Math.round((Date.parse(q.end) - Date.parse(q.start)) / 864e5) + 1;
+// Periodo largo: trae 3 (o más) sábados o domingos, o sea 3 fines de semana que cubrir con el mismo dinero.
+export function finesDeSemana(q) {
+  let sab = 0, dom = 0;
+  for (let f = q.start; f <= q.end; f = addDays(f, 1)) {
+    const d = new Date(f + 'T00:00:00Z').getUTCDay();
+    if (d === 6) sab++; else if (d === 0) dom++;
+  }
+  return { sab, dom, larga: sab >= 3 || dom >= 3 };
+}
+// Gastos programados semanales (súper, gasolina…) que caen en el periodo: en uno largo caen más veces.
+export function gastoSemanal(S, q) {
+  const l = S.schedules.filter(s => !s.pausado && s.freq === 'semanal' && s.kind === 'gasto')
+    .map(s => ({ prog: s, veces: ocurrencias(s, q.start, q.end).length })).filter(x => x.veces);
+  return { lista: l, total: l.reduce((t, x) => t + x.veces * x.prog.amount, 0) };
+}
 export function validarPeriodo(cfg) {
   if (Number.isInteger(cfg?.semana) && cfg.semana >= 0 && cfg.semana <= 6) return { semana: cfg.semana };
   const d = [...new Set(cfg?.dias ?? [])].filter(x => Number.isInteger(x) && x >= 1 && x <= 31).sort((x, z) => x - z);

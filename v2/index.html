@@ -426,9 +426,19 @@ function vInicio(avisos) {
   // Ingresos programados que ya tocaban (hoy o antes) y no se han confirmado completos.
   const porLlegar = esActual ? rFin.pendientes.filter(p => p.prog.kind === 'ingreso' && p.fecha <= hoy) : [];
   const he = C.resumenHoras(S);
+  // Aviso de periodo largo: el que estás viendo y, si es el actual, el que sigue (para prepararte).
+  const avisoLarga = (p, prox) => {
+    const fs = C.finesDeSemana(p);
+    if (!fs.larga) return '';
+    const sem = C.gastoSemanal(S, p), n = Math.max(fs.sab, fs.dom);
+    return `<div class="alert warn" style="display:block;margin-bottom:12px"><b>${lu('alert', 18)} ${prox ? `${nomP() === 'quincena' ? 'La siguiente quincena' : 'El siguiente periodo'} (${tituloQ(p)}) es larga` : `${nomP() === 'quincena' ? 'Quincena larga' : 'Periodo largo'}`}: ${n} fines de semana · ${C.dias(p)} días</b>
+      <p style="margin-top:6px">${prox ? 'Ve apartando desde ahora: ' : ''}tu dinero tiene que durar ${n} fines de semana${C.dias(p) > 15 ? ` y ${C.dias(p)} días` : ''}. Tus topes de hormiga y salidas son los mismos para todo el periodo, así que reparte el gasto por semana.${sem.total ? ` Tus gastos semanales (${sem.lista.map(x => esc(x.prog.name)).join(', ')}) caen ${Math.max(...sem.lista.map(x => x.veces))} veces: <b>${$$(sem.total)}</b>.` : ''}</p></div>`;
+  };
+  const larga = avisoLarga(q, false) + (esActual ? avisoLarga(C.periodoSig(q, cfgP()), true) : '');
   return `
   ${avisos.map(a => `<div class="alert" role="alert">${lu('alert', 18)}<span>${esc(a)}</span></div>`).join('')}
   ${navP(q)}
+  ${larga}
   <div class="card hero"><div class="muted">${esActual ? 'Disponible hoy' : 'Cierre'}</div><div class="big ${r.cierre < 0 ? 'neg' : ''}">${$$(r.cierre)}</div><div class="muted">débito + efectivo</div>
     <div class="row"><span>Cierre proyectado<br><span class="muted">si pagas lo pendiente</span></span><b class="${rFin.proyeccion < 0 ? 'neg' : 'pos'}">${$$(rFin.proyeccion)}</b></div></div>
   ${porLlegar.map(p => `<div class="card pago"><div class="row" style="border:0;padding-bottom:4px"><span><span class="pill ${p.fecha < hoy ? 'warn' : 'ok'}">${p.fecha < hoy ? `Tocaba el ${fCorta(p.fecha)}` : 'Hoy te pagan'}</span><br><b>${esc(p.prog.name)}</b></span><b class="mid pos">${$$(p.esperado)}</b></div>

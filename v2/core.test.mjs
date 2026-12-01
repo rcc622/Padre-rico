@@ -541,3 +541,19 @@ test('deshacer conciliación y cambiar el ajuste por el depósito real', () => {
   assert.throws(() => C.deshacerConciliacion(cerrado, ib, { deposito: { from: deb, monto: 110000, fecha: '2026-11-30' } }), /conciliada/);
   assert.throws(() => C.deshacerConciliacion(S1, ib), /no está conciliada/);
 });
+
+test('quincena larga: 3 sábados o 3 domingos', () => {
+  const q = f => C.periodo(f);
+  // 30 nov – 14 dic 2026: sábados 5 y 12, domingos 6 y 13 → normal.
+  assert.deepEqual(C.finesDeSemana(q('2026-12-01')), { sab: 2, dom: 2, larga: false });
+  // 30 ene – 14 feb 2027: sábados 30, 6 y 13 → larga.
+  assert.deepEqual(C.finesDeSemana(q('2027-02-01')), { sab: 3, dom: 3, larga: true }); // 30 ene – 14 feb: sáb 30/6/13, dom 31/7/14
+  // 15 – 29 nov 2026: domingos 15, 22 y 29 → larga por domingos.
+  assert.deepEqual(C.finesDeSemana(q('2026-11-20')), { sab: 2, dom: 3, larga: true });
+  // Semanal: nunca larga.
+  assert.equal(C.finesDeSemana(C.periodo('2026-12-01', { semana: 5 })).larga, false);
+  // Gasto semanal programado cae 3 veces en la larga.
+  let S = base();
+  S = C.agregarProgramado(S, { name: 'Súper', kind: 'gasto', from: id(S, 'Débito'), cat: 'super', amount: 150000, freq: 'semanal', start: '2026-11-28' });
+  assert.deepEqual([C.gastoSemanal(S, q('2027-02-01')).total, C.gastoSemanal(S, q('2026-12-01')).total], [450000, 300000]);
+});

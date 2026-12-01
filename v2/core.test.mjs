@@ -600,3 +600,36 @@ test('puntaje Padre Rico: siete partes, 0–100, calculado y nunca guardado', ()
   assert.deepEqual(JSON.parse(JSON.stringify(S)), JSON.parse(JSON.stringify(S)));
   assert.equal(S.settings.puntaje, undefined);
 });
+
+test('pagos de tarjeta: el corte por pagar entra a la proyección sin contar doble lo programado', () => {
+  // Como las tarjetas reales: Nu corta el 30 y se paga el 11; Mercado Pago corta el 21 y se paga el 4.
+  let S = C.nuevoEstado();
+  S = C.agregarCuenta(S, { name: 'Débito', type: 'debito', saldoInicial: 2000000, fecha: '2026-11-29' });
+  S = C.agregarCuenta(S, { name: 'Nu TDC', type: 'tdc', saldoInicial: 792255, fecha: '2026-11-29', limit: 800000, corteDay: 30, dueDay: 11 });
+  S = C.agregarCuenta(S, { name: 'MP TDC', type: 'tdc', saldoInicial: 279269, fecha: '2026-11-29', limit: 1680000, corteDay: 21, dueDay: 4 });
+  S = { ...S, settings: { ...S.settings, inicio: '2026-11-29' } };
+  const deb = id(S, 'Débito'), nu = id(S, 'Nu TDC'), mp = id(S, 'MP TDC');
+  S = C.agregarProgramado(S, { name: 'MP · Pantalón', kind: 'transfer', amount: 67700, freq: 'unico', start: '2027-01-03', from: deb, to: mp });
+  S = C.agregarProgramado(S, { name: 'MP · Navidad', kind: 'transfer', amount: 178300, freq: 'unico', start: '2027-01-03', from: deb, to: mp });
+  const hoyF = '2026-12-01', A = C.periodo('2026-12-01'), B = C.periodo('2026-12-20'), Cq = C.periodo('2027-01-02');
+  const res = l => l.map(p => [p.nombre, p.monto, p.fecha, p.estimado]);
+  assert.deepEqual(res(C.pagosTarjeta(S, hoyF)), [['Nu TDC', 792255, '2026-12-11', false], ['MP TDC', 33269, '2027-01-04', true]]);
+  // Nu va en la quincena actual; MP solo por lo que no cubren sus pagos programados (2,792.69 − 2,460).
+  assert.deepEqual(res(C.pagosTarjetaEn(S, A, hoyF)), [['Nu TDC', 792255, '2026-12-11', false]]);
+  assert.deepEqual(C.pagosTarjetaEn(S, B, hoyF), []);
+  assert.deepEqual(res(C.pagosTarjetaEn(S, Cq, hoyF)), [['MP TDC', 33269, '2027-01-04', true]]);
+  assert.deepEqual(C.pagosTarjetaEn(S, C.periodo('2026-11-20'), hoyF), []); // periodo pasado
+  // El reporte no cambia: la proyección con tarjetas se arma aparte.
+  const r = C.reporteQuincena(S, A);
+  assert.equal(r.proyeccion, 2000000);
+  // Pagar la tarjeta la quita de lo pendiente; un pago parcial deja lo que falta.
+  let P = C.agregar(S, { kind: 'transfer', from: deb, to: nu, amount: 500000, date: '2026-12-05' });
+  assert.deepEqual(res(C.pagosTarjetaEn(P, A, '2026-12-05')), [['Nu TDC', 292255, '2026-12-11', false]]);
+  P = C.agregar(P, { kind: 'transfer', from: deb, to: nu, amount: 292255, date: '2026-12-06' });
+  assert.deepEqual(C.pagosTarjetaEn(P, A, '2026-12-06'), []);
+  // Sin pagar después del límite: aparece como vencido en la quincena en curso.
+  assert.deepEqual(res(C.pagosTarjetaEn(S, C.periodo('2026-12-20'), '2026-12-20')).slice(0, 1), [['Nu TDC', 792255, '2026-12-11', false]]);
+  // Si lo programado a la tarjeta ya cubre todo, no se agrega nada.
+  const Q = C.agregarProgramado(S, { name: 'Nu completo', kind: 'transfer', amount: 792255, freq: 'unico', start: '2026-12-10', from: deb, to: nu });
+  assert.deepEqual(C.pagosTarjetaEn(Q, A, hoyF), []);
+});

@@ -521,6 +521,30 @@ export function estadoTDC(S, tdcId, fecha) {
   };
 }
 
+// Pagos de tarjeta por hacer: lo que falta pagar de cada estado de cuenta (el ya cortado y el siguiente)
+// para no generar intereses. Los pagos programados hacia la tarjeta ya cuentan como pendiente, así que se
+// descuentan para no contarlos doble. El del siguiente corte es estimado: solo incluye lo ya registrado.
+export function pagosTarjeta(S, hoyF = hoy()) {
+  const desde = periodo(hoyF, S.settings.periodo ?? PERIODO_DEF).start;
+  const liq = new Set(S.accounts.filter(a => LIQUIDAS.includes(a.type)).map(a => a.id));
+  const out = [];
+  for (const a of S.accounts.filter(x => !x.archivada && x.type === 'tdc')) {
+    const e = estadoTDC(S, a.id, hoyF);
+    const programado = hasta => pendientes(S, desde, hasta).filter(p => p.prog.to === a.id && liq.has(p.prog.from)).reduce((t, p) => t + p.monto, 0);
+    const actual = Math.max(0, e.paraNoIntereses - programado(e.limite));
+    const siguiente = Math.max(0, e.deudaHoy - programado(e.proxLimite) - actual);
+    if (actual) out.push({ cuenta: a.id, nombre: a.name, monto: actual, fecha: e.limite, corte: e.corte, estimado: false });
+    if (siguiente) out.push({ cuenta: a.id, nombre: a.name, monto: siguiente, fecha: e.proxLimite, corte: e.proxCorte, estimado: true });
+  }
+  return out.sort((x, y) => x.fecha.localeCompare(y.fecha));
+}
+// Los que tocan en el periodo q. En el periodo actual también entran los vencidos sin pagar. Periodos pasados: ninguno.
+export function pagosTarjetaEn(S, q, hoyF = hoy()) {
+  if (q.end < hoyF) return [];
+  const actual = q.start <= hoyF;
+  return pagosTarjeta(S, hoyF).filter(p => (p.fecha >= q.start && p.fecha <= q.end) || (actual && p.fecha < q.start));
+}
+
 // ---------- reporte de quincena ----------
 // Tope del periodo. Con "acumular" activo, lo que sobró (o lo que te pasaste) en periodos anteriores
 // se suma (o resta) al tope de este, con límite de un tope completo hacia arriba o hacia abajo.

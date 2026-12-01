@@ -452,13 +452,16 @@ function vInicio(avisos) {
     return `<div class="alert warn" style="display:block;margin-bottom:12px"><b>${lu('alert', 18)} ${prox ? `${nomP() === 'quincena' ? 'La siguiente quincena' : 'El siguiente periodo'} (${tituloQ(p)}) es larga` : `${nomP() === 'quincena' ? 'Quincena larga' : 'Periodo largo'}`}: ${n} fines de semana · ${C.dias(p)} días</b>
       <p style="margin-top:6px">${prox ? 'Ve apartando desde ahora: ' : ''}tu dinero tiene que durar ${n} fines de semana${C.dias(p) > 15 ? ` y ${C.dias(p)} días` : ''}. Tus topes de hormiga y salidas son los mismos para todo el periodo, así que reparte el gasto por semana.${sem.total ? ` Tus gastos semanales (${sem.lista.map(x => esc(x.prog.name)).join(', ')}) caen ${Math.max(...sem.lista.map(x => x.veces))} veces: <b>${$$(sem.total)}</b>.` : ''}</p></div>`;
   };
+  const tarjetasQ = C.pagosTarjetaEn(S, q, hoy), pagoTarjetas = tarjetasQ.reduce((t, p) => t + p.monto, 0);
+  const proyeccion = rFin.proyeccion - pagoTarjetas;
   const larga = avisoLarga(q, false) + (esActual ? avisoLarga(C.periodoSig(q, cfgP()), true) : '');
   return `
   ${avisos.map(a => `<div class="alert" role="alert">${lu('alert', 18)}<span>${esc(a)}</span></div>`).join('')}
   ${navP(q)}
   ${larga}
   <div class="card hero"><div class="muted">${esActual ? 'Disponible hoy' : 'Cierre'}</div><div class="big ${r.cierre < 0 ? 'neg' : ''}">${$$(r.cierre)}</div><div class="muted">débito + efectivo</div>
-    <div class="row"><span>Cierre proyectado<br><span class="muted">si pagas lo pendiente</span></span><b class="${rFin.proyeccion < 0 ? 'neg' : 'pos'}">${$$(rFin.proyeccion)}</b></div></div>
+    <div class="row"><span>Cierre proyectado<br><span class="muted">si pagas lo pendiente</span></span><b class="${proyeccion < 0 ? 'neg' : 'pos'}">${$$(proyeccion)}</b></div>
+    ${pagoTarjetas ? `<p class="muted" style="margin-top:2px">Incluye ${$$(pagoTarjetas)} de tarjeta${tarjetasQ.length > 1 ? 's' : ''} por pagar ${esteP()}.</p>` : ''}</div>
   ${porLlegar.map(p => `<div class="card pago"><div class="row" style="border:0;padding-bottom:4px"><span><span class="pill ${p.fecha < hoy ? 'warn' : 'ok'}">${p.fecha < hoy ? `Tocaba el ${fCorta(p.fecha)}` : 'Hoy te pagan'}</span><br><b>${esc(p.prog.name)}</b></span><b class="mid pos">${$$(p.esperado)}</b></div>
     ${p.recibido ? `<div class="bar" role="progressbar" aria-label="Recibido de ${esc(p.prog.name)}" aria-valuenow="${Math.round(p.recibido / p.esperado * 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p.recibido / p.esperado * 100}%"></i></div>
     <p class="muted" style="margin-top:6px">Te han llegado <b>${$$(p.recibido)}</b> · faltan <b>${$$(p.monto)}</b></p>` : `<p class="muted">¿Ya te cayó? Si llega por partes o a distintas cuentas, registra cada parte conforme llegue.</p>`}
@@ -480,11 +483,12 @@ function vInicio(avisos) {
       <p class="muted" style="margin-top:8px">El porcentaje se cambia en Más → Periodo, topes y ahorro.</p></div>`;
   })() : ''}
   <h2>Pendiente ${esteP()}</h2>
-  <div class="card">${rFin.pendientes.length ? rFin.pendientes.map(p => `
+  <div class="card">${tarjetasQ.map(p => `<div class="row"><span>${lu('credit-card')} Pago ${esc(p.nombre)}<br><span class="muted">${p.fecha < hoy ? 'venció el' : 'antes del'} ${fFecha(p.fecha)} · ${p.estimado ? `estimado del corte del ${fCorta(p.corte)}` : 'para no generar intereses'}</span>${p.fecha < hoy ? ' <span class="pill bad">vencido</span>' : ''}</span>
+    <span class="end"><b>${$$(p.monto)}</b><button class="small ghost" data-a="pagarTarjeta" data-id="${p.cuenta}" data-m="${p.monto}" aria-label="Pagar ${esc(p.nombre)}">Pagar</button></span></div>`).join('')}${rFin.pendientes.length ? rFin.pendientes.map(p => `
     <div class="row"><span>${esc(p.prog.name)}<br><span class="muted">${fFecha(p.fecha)}${p.recibido ? ` · llevas ${$$(p.recibido)} de ${$$(p.esperado)}` : ''}</span>${p.fecha < hoy ? ` <span class="pill ${p.prog.kind === 'ingreso' ? 'warn' : 'bad'}">${p.prog.kind === 'ingreso' ? 'por confirmar' : 'vencido'}</span>` : ''}</span>
     <span class="end"><b class="${p.prog.kind === 'ingreso' ? 'pos' : ''}">${$$(p.monto, { signo: p.prog.kind === 'ingreso' })}</b>
     ${p.prog.kind === 'ingreso' ? `<button class="small ghost" data-a="registrarParte" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar una parte de ${esc(p.prog.name)}">Parte</button>` : ''}
-    <button class="small ghost" data-a="registrarProg" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar ${esc(p.prog.name)}">Registrar</button></span></div>`).join('') : `<p class="empty">${lu('check', 22)}<br>Nada pendiente ${esteP()}.</p>`}</div>
+    <button class="small ghost" data-a="registrarProg" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar ${esc(p.prog.name)}">Registrar</button></span></div>`).join('') : tarjetasQ.length ? '' : `<p class="empty">${lu('check', 22)}<br>Nada pendiente ${esteP()}.</p>`}</div>
   <h2>Horas extra</h2>
   <div class="card"><div class="row" style="border:0"><span>${he.minPorPedir ? `<b>${C.fmtHoras(he.minPorPedir)}</b> por pedir${C.montoHoras(S, he.minPorPedir) ? ` · ≈ ${$$(C.montoHoras(S, he.minPorPedir))}` : ''}` : 'Nada por pedir'}${he.pedidas.length ? `<br><span class="muted">${C.fmtHoras(he.pedidas.reduce((s, l) => s + l.min, 0))} pedidas, por cobrar</span>` : ''}</span>
     <span class="end"><button class="small ghost" data-a="verHoras">Bitácora</button><button class="small" data-a="nuevaHora" aria-label="Agregar horas extra">${lu('plus')} Horas</button></span></div></div>
@@ -1117,13 +1121,15 @@ function formRepartir() {
   const liq = cuentasActivas(a => C.LIQUIDAS.includes(a.type));
   const libre = liq.reduce((s, a) => s + C.saldoLibre(S, a.id), 0);
   const variable = Math.max(0, r.topes.hormiga - r.porGrupo.hormiga) + Math.max(0, r.topes.salida - r.porGrupo.salida);
-  const porAsignar = libre - r.pendSale - variable;
+  const tarj = C.pagosTarjetaEn(S, q, hoy).reduce((t, p) => t + p.monto, 0);
+  const porAsignar = libre - r.pendSale - tarj - variable;
   const envs = S.envelopes.filter(e => !e.archivada && acc(e.accountId) && !acc(e.accountId).archivada);
   const ah = acc(S.settings.ahorroCuenta);
   const fila = (id, nombre, sug, nota) => `<div class="row"><label for="${id}" style="margin:0;flex:1;color:var(--txt);font-size:16px">${esc(nombre)}${nota ? `<br><span class="muted">${nota}</span>` : ''}</label><input id="${id}" data-rep inputmode="decimal" style="width:120px" value="${sug > 0 ? (sug / 100).toFixed(2) : ''}" placeholder="0"></div>`;
   const d = abrir(`<form id="fr2" novalidate><h2 id="dlgTitle">Reparte tu ${nomP()}</h2>
     <div class="row"><span>Dinero libre hoy</span><b>${$$(libre)}</b></div>
     <div class="row"><span>Pagos pendientes de ${esteP()}</span><span class="neg">−${$$(r.pendSale)}</span></div>
+    ${tarj ? `<div class="row"><span>Pago de tarjetas de ${esteP()}</span><span class="neg">−${$$(tarj)}</span></div>` : ''}
     <div class="row"><span>Lo que te queda de hormiga y salidas</span><span class="neg">−${$$(variable)}</span></div>
     <div class="row"><b>Por asignar</b><b class="${porAsignar < 0 ? 'neg' : 'pos'}">${$$(porAsignar)}</b></div>
     ${porAsignar <= 0 ? `<p class="alert warn" style="margin-top:10px">${lu('alert', 18)}<span>No hay dinero por asignar: lo libre ya está comprometido en pagos y gasto del día a día.</span></p>` : ''}
@@ -1243,6 +1249,7 @@ const ACC = {
     if (confirm(`¿Borrar los ${n} gastos de historial importados de la v1? No afecta saldos ni tus movimientos reales.`)) set({ ...S, txs: S.txs.filter(t => !t.hist) }, 'Historial borrado');
   },
   verPuntaje: () => verPuntaje(),
+  pagarTarjeta: ({ id, m }) => formMov(null, { kind: 'transfer', amount: Number(m), from: cuentasActivas(a => a.type === 'debito')[0]?.id, to: id, note: `Pago ${acc(id).name}` }),
   nuevoProg: () => formProg(),
   nuevoPagoDeuda: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', to: id, from: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*TDC$/i, '') + ' · ' }),
   nuevoCobro: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', from: id, to: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*me debe$/i, '') + ' · ' }),

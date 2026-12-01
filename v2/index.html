@@ -440,9 +440,7 @@ function vInicio(avisos) {
   ${esActual ? `<div class="nudge">${lu('banknote', 22)}<span><b>Reparte tu ${nomP()}:</b> dale destino a tu dinero libre</span><button class="small" data-a="repartir">Repartir</button></div>` : ''}
   ${S.settings.savPct > 0 ? (() => {
     // Págate primero: % de tu salario y bono del periodo (lo ya recibido + lo programado por llegar).
-    const pct = S.settings.savPct, base = baseAhorro(q);
-    const porLlegar = rFin.pendientes.filter(p => p.prog.kind === 'ingreso' && ['salario', 'bono'].includes(p.prog.incomeType)).reduce((t, p) => t + p.monto, 0);
-    const meta = Math.round((base.ingreso + porLlegar) * pct / 100), falta = Math.max(0, meta - base.apartado);
+    const pct = S.settings.savPct, { base, porLlegar, meta, falta } = metaAhorro(q, rFin);
     return `<h2>Tu ahorro de ${esteP()}</h2><div class="card">
       <div class="row"><span>Tu ingreso (salario y bono)${porLlegar ? `<br><span class="muted">${$$(base.ingreso)} recibido · ${$$(porLlegar)} por llegar</span>` : ''}</span><b>${$$(base.ingreso + porLlegar)}</b></div>
       <div class="row"><span>Te toca ahorrar (${pct}%)</span><b class="mid">${$$(meta)}</b></div>
@@ -489,6 +487,13 @@ function baseAhorro(q) {
   const ingreso = S.txs.filter(t => enQ(t) && t.kind === 'ingreso' && ['salario', 'bono'].includes(t.incomeType)).reduce((s, t) => s + t.amount, 0);
   const apartado = S.txs.filter(t => enQ(t) && t.kind === 'transfer' && ['ahorro', 'inversion'].includes(acc(t.to)?.type) && C.LIQUIDAS.includes(acc(t.from)?.type)).reduce((s, t) => s + t.amount, 0);
   return { ingreso, apartado };
+}
+// Meta del periodo: % sobre salario y bono (recibido + programado por llegar) y lo que falta apartar.
+function metaAhorro(q, r = C.reporteQuincena(S, q)) {
+  const base = baseAhorro(q);
+  const porLlegar = r.pendientes.filter(p => p.prog.kind === 'ingreso' && ['salario', 'bono'].includes(p.prog.incomeType)).reduce((t, p) => t + p.monto, 0);
+  const meta = Math.round((base.ingreso + porLlegar) * S.settings.savPct / 100);
+  return { base, porLlegar, meta, falta: Math.max(0, meta - base.apartado) };
 }
 // Lo que falta apartar HOY: el % sobre lo que ya te cayó, menos lo ya apartado.
 function sugerenciaAhorro(q) {
@@ -964,7 +969,15 @@ function formRepartir() {
     ${porAsignar <= 0 ? `<p class="alert warn" style="margin-top:10px">${lu('alert', 18)}<span>No hay dinero por asignar: lo libre ya está comprometido en pagos y gasto del día a día.</span></p>` : ''}
     <h3 style="margin-top:14px">¿A dónde va?</h3>
     ${liq.length > 1 ? `<label for="rsrc">Sale de</label><select id="rsrc">${liq.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select>` : ''}
-    ${ah ? fila('rah', `Ahorro en ${ah.name}`, Math.min(sugerenciaAhorro(q), Math.max(0, porAsignar)), `Págate primero ${S.settings.savPct}%`) : `<p class="muted">Elige tu cuenta de ahorro en Más para apartar tu Págate primero desde aquí.</p>`}
+    ${ah ? (() => {
+      const m = metaAhorro(q, r);
+      const nota = `Págate primero ${S.settings.savPct}%: <b>${$$(m.meta)}</b> ${esteP()}`
+        + (m.base.apartado ? ` · ya apartaste ${$$(m.base.apartado)}` : '')
+        + (m.falta ? ` · faltan <b>${$$(m.falta)}</b>` : m.meta ? ' · ✓ cumplido' : '')
+        + (m.porLlegar ? `<br>${$$(m.porLlegar)} de tu ingreso aún no llega` : '')
+        + (m.falta ? ` <button type="button" class="pill" id="rahFill" data-v="${(m.falta / 100).toFixed(2)}">Usar ${$$(m.falta)}</button>` : '');
+      return fila('rah', `Ahorro en ${ah.name}`, Math.min(sugerenciaAhorro(q), Math.max(0, porAsignar)), nota);
+    })() : `<p class="muted">Elige tu cuenta de ahorro en Más para apartar tu Págate primero desde aquí.</p>`}
     ${envs.map(e => fila('re_' + e.id, e.name, 0, `${$$(C.saldoCajita(S, e.id))}${e.meta ? ` de ${$$(e.meta.monto)} · sugerido ${$$(C.aporteSugerido(S, e, hoy))}` : ''} · ${esc(acc(e.accountId).name)}`)).join('') || '<p class="muted">Crea cajitas en Cuentas para apartar renta, escuela o metas.</p>'}
     <div class="row"><b>Queda sin asignar</b><b id="rresto"></b></div>
     <p class="err" id="err" role="alert"></p>
@@ -972,6 +985,7 @@ function formRepartir() {
   const total = () => [...d.querySelectorAll('[data-rep]')].reduce((s, i) => s + (C.toCents(i.value) || 0), 0);
   const pinta = () => { const x = porAsignar - total(); $('#rresto', d).textContent = $$(x); $('#rresto', d).className = x < 0 ? 'neg' : ''; };
   d.querySelectorAll('[data-rep]').forEach(i => i.addEventListener('input', pinta)); pinta();
+  $('#rahFill', d)?.addEventListener('click', e => { e.preventDefault(); $('#rah', d).value = e.currentTarget.dataset.v; pinta(); });
   $('#fr2', d).addEventListener('submit', ev => {
     ev.preventDefault();
     intentar(() => {

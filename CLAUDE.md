@@ -36,3 +36,8 @@ El usuario ha invertido mucho en cuadrar estos cálculos. Un error que descuadre
 - Todo cambio pasa por `agregar/editar/borrar` (validan forma, cierre por conciliación y saldos no negativos).
 - localStorage usa prefijo `pr2_` (no chocar con `prv5_`/`prv6_` de v1, mismo origen). SW propio con scope `/v2/`.
 - Diseño y fallas de v1 que motivaron v2: `docs/v2-auditoria.md`.
+- Ingreso programado por partes: movimientos con `parcial: true` y el mismo `schedRef`. `pendientes()` devuelve `{monto: lo que falta, esperado, recibido}`; la ocurrencia se cierra con un movimiento no parcial, cuando las partes suman lo esperado, o con `cerrarParciales` ("ya es todo"). Solo `kind: 'ingreso'`.
+- Bitácora de horas extra: `S.horas` (`agregarHoras/pedirHoras/pagarHoras/resumenHoras`). Es registro de trabajo, NO toca saldos; el dinero entra con un ingreso `horasExtra`. Tarifa opcional en `settings.tarifaHora` (centavos/hora).
+- Inversiones (cuenta `inversion`): saldo libre = efectivo sin invertir; cada cajita = una posición. Comprar/vender = transfer dentro de la misma cuenta con `acciones` (fracción OK); `posicion()` deriva acciones/invertido (costo promedio)/valor. Valor actual = `ajuste` con `mv: true` (solo patrimonio, no periodo).
+- Conciliación: `conciliar` guarda `ajusteId`. `deshacerConciliacion(S, acc, {deposito})` quita el último cierre y su ajuste, y opcionalmente lo reemplaza por el depósito real (atómico).
+- Quincena larga: `finesDeSemana(q)` → `larga` si el periodo trae 3+ sábados o 3+ domingos. Solo aviso en Inicio (periodo visto y, si es el actual, el siguiente); no cambia cálculos. Los gastos semanales ya se cuentan por fechas reales (`ocurrencias`).

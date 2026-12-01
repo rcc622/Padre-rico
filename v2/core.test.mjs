@@ -390,3 +390,170 @@ test('quincena adelantada: el pago programado registrado antes cuenta en el peri
   assert.equal(C.enPeriodo({ date: '2027-01-13', schedRef: 'x@2027-01-15' }, C.periodo('2027-01-13')), 'adelantado');
   assert.equal(C.enPeriodo({ date: '2026-12-16', schedRef: 'x@2026-12-20' }, B), 'si'); // adelantado dentro del mismo periodo
 });
+
+test('ingreso programado por partes: sigue pendiente por lo que falta', () => {
+  let S = base();
+  S = C.agregarCuenta(S, { name: 'Nómina', type: 'debito', fecha: '2026-11-30' });
+  S = C.agregarProgramado(S, { name: 'Salario', kind: 'ingreso', to: id(S, 'Débito'), incomeType: 'salario', amount: 1225000, freq: 'mensual', days: [15, 30], start: '2026-12-15' });
+  const q = C.periodo('2026-12-15');
+  const [p] = C.pendientes(S, q.start, q.end);
+  assert.deepEqual([p.monto, p.esperado, p.recibido], [1225000, 1225000, 0]);
+  const antes = C.reporteQuincena(S, q).proyeccion;
+  // Llega una parte a débito en la mañana.
+  S = C.agregar(S, { kind: 'ingreso', incomeType: 'salario', to: id(S, 'Débito'), amount: 500000, date: '2026-12-15', schedRef: p.ref, parcial: true });
+  let [p2] = C.pendientes(S, q.start, q.end);
+  assert.deepEqual([p2.monto, p2.recibido], [725000, 500000]);
+  let r = C.reporteQuincena(S, q);
+  assert.ok(r.cuadra);
+  assert.equal(r.proyeccion, antes, 'la proyección no cambia: lo recibido + lo que falta = lo esperado');
+  assert.equal(C.chequeos(S).filter(a => a.includes('dos veces')).length, 0);
+  // Otra parte a la cuenta de nómina.
+  S = C.agregar(S, { kind: 'ingreso', incomeType: 'salario', to: id(S, 'Nómina'), amount: 300000, date: '2026-12-15', schedRef: p.ref, parcial: true });
+  [p2] = C.pendientes(S, q.start, q.end);
+  assert.equal(p2.monto, 425000);
+  assert.equal(C.chequeos(S).filter(a => a.includes('dos veces')).length, 0);
+  // "Recibí todo": el resto, no parcial, cierra la ocurrencia.
+  const S2 = C.agregar(S, { kind: 'ingreso', incomeType: 'salario', to: id(S, 'Nómina'), amount: 425000, date: '2026-12-15', schedRef: p.ref });
+  assert.ok(!C.pendientes(S2, q.start, q.end).some(x => x.ref === p.ref));
+  assert.equal(C.reporteQuincena(S2, q).proyeccion, antes);
+  assert.equal(C.chequeos(S2).filter(a => a.includes('dos veces')).length, 0);
+  // "Ya es todo" con menos de lo esperado: se cierra sin mover saldos.
+  const S3 = C.cerrarParciales(S, p.ref);
+  assert.ok(!C.pendientes(S3, q.start, q.end).some(x => x.ref === p.ref));
+  assert.equal(C.patrimonio(S3), C.patrimonio(S));
+  assert.equal(C.reporteQuincena(S3, q).proyeccion, antes - 425000);
+  assert.throws(() => C.cerrarParciales(S3, p.ref), /No hay partes/);
+  // Si las partes ya suman lo esperado, deja de estar pendiente sola.
+  const S4 = C.agregar(S, { kind: 'ingreso', incomeType: 'salario', to: id(S, 'Débito'), amount: 425000, date: '2026-12-15', schedRef: p.ref, parcial: true });
+  assert.ok(!C.pendientes(S4, q.start, q.end).some(x => x.ref === p.ref));
+  // Solo ingresos programados admiten partes.
+  assert.throws(() => C.agregar(S, { kind: 'ingreso', incomeType: 'otro', to: id(S, 'Débito'), amount: 100, date: '2026-12-15', parcial: true }), /por partes/);
+});
+
+test('bitácora de horas extra: suma, corte y pago sin tocar saldos', () => {
+  let S = base();
+  const pat = C.patrimonio(S);
+  S = C.agregarHoras(S, { date: '2026-12-01', ini: '18:00', fin: '21:30', nota: 'Cierre de mes' });
+  S = C.agregarHoras(S, { date: '2026-12-05', ini: '22:00', fin: '01:15', nota: 'Guardia' }); // cruza medianoche
+  S = C.agregarHoras(S, { date: '2026-12-20', ini: '08:00', fin: '10:00' });
+  assert.equal(C.minutosHoras(S.horas[1]), 195);
+  assert.equal(C.resumenHoras(S).minPorPedir, 210 + 195 + 120);
+  assert.equal(C.fmtHoras(405), '6 h 45 min');
+  assert.equal(C.fmtHoras(120), '2 h');
+  assert.throws(() => C.agregarHoras(S, { date: '2026-12-01', ini: '18:00', fin: '18:00' }), /iguales/);
+  assert.throws(() => C.agregarHoras(S, { date: '2026-12-01', ini: '25:00', fin: '18:00' }), /hora/);
+  // Corte del 15: solo se piden las registradas hasta esa fecha.
+  S = C.pedirHoras(S, '2026-12-15');
+  let r = C.resumenHoras(S);
+  assert.equal(r.minPorPedir, 120);
+  assert.deepEqual(r.pedidas.map(l => [l.fecha, l.min]), [['2026-12-15', 405]]);
+  S = { ...S, settings: { ...S.settings, tarifaHora: 15000 } };
+  assert.equal(C.montoHoras(S, 405), 101250);
+  assert.equal(C.resumenHoras(C.deshacerPedido(S, '2026-12-15')).minPorPedir, 525);
+  S = C.pagarHoras(S, '2026-12-15', '2026-12-30');
+  r = C.resumenHoras(S);
+  assert.equal(r.pedidas.length, 0);
+  assert.equal(r.minPagadas, 405);
+  assert.throws(() => C.pedirHoras(S, '2026-12-10'), /No hay horas/);
+  S = C.borrarHoras(S, S.horas[2].id);
+  assert.equal(C.resumenHoras(S).minPorPedir, 0);
+  assert.equal(C.patrimonio(S), pat, 'la bitácora nunca mueve dinero');
+  assert.equal(C.validarRespaldo(JSON.parse(JSON.stringify(S))).horas.length, 2);
+});
+
+test('inversiones: depositar, comprar por fracción, valuar y vender sin tocar el periodo', () => {
+  let S = base();
+  S = C.agregarCuenta(S, { name: 'IBKR', type: 'inversion', fecha: '2026-11-30' });
+  const deb = id(S, 'Débito'), ib = id(S, 'IBKR');
+  const q = C.periodo('2026-12-01');
+  // Depósito: sí sale del periodo.
+  S = C.agregar(S, { kind: 'transfer', from: deb, to: ib, amount: 200000, date: '2026-12-01', note: 'Depósito' });
+  const r0 = C.reporteQuincena(S, q);
+  assert.ok(r0.cuadra);
+  // Compra con posición nueva y fracción de acción.
+  S = C.comprar(S, { accountId: ib, nombre: 'Google', monto: 60000, acciones: 0.25, fecha: '2026-12-01' });
+  const g = S.envelopes.find(e => e.name === 'Google').id;
+  // Mismo nombre reutiliza la posición.
+  S = C.comprar(S, { accountId: ib, nombre: 'google', monto: 40000, acciones: 0.15, fecha: '2026-12-02' });
+  assert.equal(S.envelopes.filter(e => e.accountId === ib).length, 1);
+  let p = C.posicion(S, g);
+  assert.ok(Math.abs(p.acciones - 0.4) < 1e-9);
+  assert.deepEqual([p.invertido, p.valor, p.ganancia], [100000, 100000, 0]);
+  assert.equal(C.saldoLibre(S, ib), 100000, 'efectivo sin invertir');
+  // No alcanza el efectivo del broker.
+  assert.throws(() => C.comprar(S, { accountId: ib, envId: g, monto: 150000, acciones: 1, fecha: '2026-12-02' }), /cajitas sumarían/);
+  assert.throws(() => C.comprar(S, { accountId: ib, envId: g, monto: 1000, acciones: 0, fecha: '2026-12-02' }), /acciones/);
+  // Valuación: sube patrimonio, no el periodo.
+  const pat = C.patrimonio(S), cierre = C.reporteQuincena(S, q).cierre;
+  S = C.valuar(S, g, 115000, '2026-12-03');
+  p = C.posicion(S, g);
+  assert.deepEqual([p.valor, p.invertido, p.ganancia, p.valuado], [115000, 100000, 15000, true]);
+  assert.equal(C.patrimonio(S), pat + 15000);
+  assert.equal(C.reporteQuincena(S, q).cierre, cierre);
+  assert.ok(C.reporteQuincena(S, q).cuadra);
+  assert.equal(C.valuar(S, g, 115000, '2026-12-03'), S, 'sin cambio no crea movimiento');
+  // Venta de la mitad: costo promedio.
+  S = C.vender(S, { envId: g, monto: 57500, acciones: 0.2, fecha: '2026-12-04' });
+  p = C.posicion(S, g);
+  assert.ok(Math.abs(p.acciones - 0.2) < 1e-9);
+  assert.deepEqual([p.invertido, p.valor], [50000, 57500]);
+  assert.equal(C.saldoLibre(S, ib), 157500);
+  assert.throws(() => C.vender(S, { envId: g, monto: 1, acciones: 1, fecha: '2026-12-04' }), /Solo tienes/);
+  assert.equal(C.reporteQuincena(S, q).cierre, cierre, 'comprar, valuar y vender no mueven el periodo');
+  // Validaciones de forma.
+  assert.throws(() => C.agregar(S, { kind: 'transfer', from: deb, to: ib, amount: 100, acciones: 1, date: '2026-12-05' }), /posición/);
+  assert.throws(() => C.agregar(S, { kind: 'ingreso', incomeType: 'otro', to: deb, amount: 100, mv: true, date: '2026-12-05' }), /valuación/);
+  assert.throws(() => C.comprar(S, { accountId: deb, nombre: 'X', monto: 1, acciones: 1, fecha: '2026-12-05' }), /inversión/);
+  // Cajita vieja sin acciones registradas (lo que ya tenías): invertido = lo apartado.
+  S = C.agregarCajita(S, { name: 'SCHD', accountId: ib });
+  const sc = S.envelopes.at(-1).id;
+  S = C.agregar(S, { kind: 'transfer', from: ib, to: ib, envTo: sc, amount: 69826, date: '2026-12-05', note: 'Apartar a SCHD' });
+  assert.deepEqual([C.posicion(S, sc).acciones, C.posicion(S, sc).invertido], [0, 69826]);
+  assert.equal(C.validarRespaldo(JSON.parse(JSON.stringify(S))).txs.length, S.txs.length);
+});
+
+test('deshacer conciliación y cambiar el ajuste por el depósito real', () => {
+  let S = base();
+  S = C.agregarCuenta(S, { name: 'IBKR', type: 'inversion', fecha: '2026-11-29' });
+  const deb = id(S, 'Débito'), ib = id(S, 'IBKR');
+  // Mandaste $1,100 a IBKR pero no lo registraste: conciliar IBKR "inventó" el dinero.
+  const r = C.conciliar(S, ib, '2026-11-30', 110000);
+  S = r.S;
+  assert.equal(r.diferencia, 110000);
+  assert.equal(C.saldo(S, deb), 500000, 'débito sigue alto: el depósito nunca salió');
+  assert.throws(() => C.agregar(S, { kind: 'transfer', from: deb, to: ib, amount: 110000, date: '2026-11-30' }), /conciliada/);
+  assert.ok(C.ultimaConciliacion(S, ib).ajuste);
+  // Solo deshacer.
+  const S1 = C.deshacerConciliacion(S, ib);
+  assert.equal(C.saldo(S1, ib), 0);
+  assert.equal(C.cerradoHasta(S1, ib), '');
+  // Cambiar el ajuste por el depósito: IBKR queda igual y débito baja lo que de verdad salió.
+  const S2 = C.deshacerConciliacion(S, ib, { deposito: { from: deb, monto: 110000, fecha: '2026-11-30', note: 'Para invertir' } });
+  assert.equal(C.saldo(S2, ib), 110000);
+  assert.equal(C.saldo(S2, deb), 390000);
+  assert.ok(!S2.txs.some(t => t.kind === 'ajuste'));
+  assert.ok(C.reporteQuincena(S2, C.periodo('2026-11-30')).cuadra);
+  // Conciliación vieja sin ajusteId también se reconoce.
+  const viejo = { ...S, recons: S.recons.map(x => ({ ...x, ajusteId: undefined })) };
+  assert.equal(C.saldo(C.deshacerConciliacion(viejo, ib), ib), 0);
+  // No deja abrir un cierre de la cuenta origen.
+  const cerrado = C.conciliar(S, deb, '2026-11-30', 500000).S;
+  assert.throws(() => C.deshacerConciliacion(cerrado, ib, { deposito: { from: deb, monto: 110000, fecha: '2026-11-30' } }), /conciliada/);
+  assert.throws(() => C.deshacerConciliacion(S1, ib), /no está conciliada/);
+});
+
+test('quincena larga: 3 sábados o 3 domingos', () => {
+  const q = f => C.periodo(f);
+  // 30 nov – 14 dic 2026: sábados 5 y 12, domingos 6 y 13 → normal.
+  assert.deepEqual(C.finesDeSemana(q('2026-12-01')), { sab: 2, dom: 2, larga: false });
+  // 30 ene – 14 feb 2027: sábados 30, 6 y 13 → larga.
+  assert.deepEqual(C.finesDeSemana(q('2027-02-01')), { sab: 3, dom: 3, larga: true }); // 30 ene – 14 feb: sáb 30/6/13, dom 31/7/14
+  // 15 – 29 nov 2026: domingos 15, 22 y 29 → larga por domingos.
+  assert.deepEqual(C.finesDeSemana(q('2026-11-20')), { sab: 2, dom: 3, larga: true });
+  // Semanal: nunca larga.
+  assert.equal(C.finesDeSemana(C.periodo('2026-12-01', { semana: 5 })).larga, false);
+  // Gasto semanal programado cae 3 veces en la larga.
+  let S = base();
+  S = C.agregarProgramado(S, { name: 'Súper', kind: 'gasto', from: id(S, 'Débito'), cat: 'super', amount: 150000, freq: 'semanal', start: '2026-11-28' });
+  assert.deepEqual([C.gastoSemanal(S, q('2027-02-01')).total, C.gastoSemanal(S, q('2026-12-01')).total], [450000, 300000]);
+});

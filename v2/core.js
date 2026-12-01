@@ -70,6 +70,21 @@ export const periodoSig = (q, cfg) => periodo(addDays(q.end, 1), cfg);
 export const periodoAnt = (q, cfg) => periodo(addDays(q.start, -1), cfg);
 export const quincenaSig = periodoSig, quincenaAnt = periodoAnt;
 export const dias = q => Math.round((Date.parse(q.end) - Date.parse(q.start)) / 864e5) + 1;
+// Periodo largo: trae 3 (o más) sábados o domingos, o sea 3 fines de semana que cubrir con el mismo dinero.
+export function finesDeSemana(q) {
+  let sab = 0, dom = 0;
+  for (let f = q.start; f <= q.end; f = addDays(f, 1)) {
+    const d = new Date(f + 'T00:00:00Z').getUTCDay();
+    if (d === 6) sab++; else if (d === 0) dom++;
+  }
+  return { sab, dom, larga: sab >= 3 || dom >= 3 };
+}
+// Gastos programados semanales (súper, gasolina…) que caen en el periodo: en uno largo caen más veces.
+export function gastoSemanal(S, q) {
+  const l = S.schedules.filter(s => !s.pausado && s.freq === 'semanal' && s.kind === 'gasto')
+    .map(s => ({ prog: s, veces: ocurrencias(s, q.start, q.end).length })).filter(x => x.veces);
+  return { lista: l, total: l.reduce((t, x) => t + x.veces * x.prog.amount, 0) };
+}
 export function validarPeriodo(cfg) {
   if (Number.isInteger(cfg?.semana) && cfg.semana >= 0 && cfg.semana <= 6) return { semana: cfg.semana };
   const d = [...new Set(cfg?.dias ?? [])].filter(x => Number.isInteger(x) && x >= 1 && x <= 31).sort((x, z) => x - z);
@@ -163,6 +178,12 @@ function erroresForma(S, t) {
   if (t.kind === 'transfer' && t.from === t.to && (t.envFrom ?? null) === (t.envTo ?? null)) e.push('Origen y destino son iguales.');
   if (t.kind === 'gasto' && !byId(S.cats, t.cat)) e.push('Elige una categoría.');
   if (t.kind === 'ingreso' && !INCOME_TYPES[t.incomeType]) e.push('Elige el tipo de ingreso.');
+  if (t.parcial && !(t.kind === 'ingreso' && t.schedRef)) e.push('Solo un ingreso programado puede registrarse por partes.');
+  if (t.acciones != null) {
+    if (!(Number.isFinite(t.acciones) && t.acciones > 0)) e.push('Número de acciones inválido.');
+    if (t.kind !== 'transfer' || !(t.envTo || t.envFrom)) e.push('Las acciones van en una compra o venta de una posición (cajita de inversión).');
+  }
+  if (t.mv && t.kind !== 'ajuste') e.push('Solo un ajuste puede ser valuación de mercado.');
   if (t.envFrom && byId(S.envelopes, t.envFrom)?.accountId !== t.from) e.push('La cajita de origen no pertenece a esa cuenta.');
   if (t.envTo && byId(S.envelopes, t.envTo)?.accountId !== t.to) e.push('La cajita destino no pertenece a esa cuenta.');
   return e;
@@ -175,7 +196,7 @@ export function cerradoHasta(S, accId) {
 function erroresCierre(S, t) {
   if (t.hist) return [];
   return [t.from, t.to].filter(Boolean).filter(id => t.date <= cerradoHasta(S, id))
-    .map(id => `${cuenta(S, id)?.name} está conciliada hasta ${cerradoHasta(S, id)}. Registra la corrección con fecha posterior.`);
+    .map(id => `${cuenta(S, id)?.name} está conciliada hasta ${cerradoHasta(S, id)}. Usa una fecha posterior, o deshaz la conciliación en Cuentas → ${cuenta(S, id)?.name} → Conciliar.`);
 }
 
 // Recorre el historial completo y revisa que nada quede en negativo donde no puede.
@@ -339,8 +360,28 @@ export function conciliar(S, accId, fecha, saldoReal, nota = '') {
   const dif = saldoReal - calc;
   let N = S;
   if (dif) N = agregar(N, { kind: 'ajuste', date: fecha, amount: Math.abs(dif), [dif > 0 ? 'to' : 'from']: accId, note: nota || 'Ajuste de conciliación' });
-  N = { ...N, recons: [...N.recons, { id: uid(), accountId: accId, date: fecha, saldo: saldoReal, calculado: calc }] };
+  N = { ...N, recons: [...N.recons, { id: uid(), accountId: accId, date: fecha, saldo: saldoReal, calculado: calc, ajusteId: dif ? N.txs.at(-1).id : null }] };
   return { S: N, diferencia: dif };
+}
+// La última conciliación de una cuenta y el ajuste que creó (conciliaciones viejas no guardaban
+// ajusteId: se reconoce por cuenta, fecha, dirección y monto).
+export function ultimaConciliacion(S, accId) {
+  const r = S.recons.filter(x => x.accountId === accId).sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+  if (!r) return null;
+  const dif = r.saldo - r.calculado;
+  const ajuste = r.ajusteId ? byId(S.txs, r.ajusteId)
+    : dif ? S.txs.find(t => t.kind === 'ajuste' && !t.mv && t.date === r.date && t.amount === Math.abs(dif) && (dif > 0 ? t.to === accId : t.from === accId)) : null;
+  return { recon: r, ajuste: ajuste ?? null };
+}
+// Deshace la última conciliación: quita el cierre y su ajuste. Opcional: en su lugar registra el
+// depósito real que explicaba la diferencia (p. ej. débito → inversión), todo en un solo paso.
+export function deshacerConciliacion(S, accId, { deposito } = {}) {
+  const u = ultimaConciliacion(S, accId);
+  if (!u) throw new Error('Esta cuenta no está conciliada.');
+  let N = { ...S, recons: S.recons.filter(r => r !== u.recon), txs: S.txs.filter(t => t !== u.ajuste) };
+  const nuevos = deposito ? [{ id: uid(), kind: 'transfer', from: deposito.from, to: accId, amount: deposito.monto, date: deposito.fecha, note: deposito.note || 'Depósito' }] : [];
+  N = { ...N, txs: [...N.txs, ...nuevos] };
+  return commit(N, N, nuevos);
 }
 
 // ---------- programados: fijos, cuotas e ingresos esperados ----------
@@ -371,13 +412,36 @@ export function ocurrencias(s, desde, hasta) {
   return out;
 }
 export const refProg = (s, fecha) => `${s.id}@${fecha}`;
+// Un ingreso programado puede llegar por partes (una parte a débito, otra a nómina, a distintas horas):
+// cada parte es un movimiento con `parcial: true` y el mismo schedRef. La ocurrencia sigue pendiente por
+// lo que falta hasta que las partes suman lo esperado o se registra un movimiento no parcial (lo cierra).
+export function recibidoParcial(S, ref) {
+  let parcial = 0, cerrado = false;
+  for (const t of S.txs) if (t.schedRef === ref) { if (t.parcial) parcial += t.amount; else cerrado = true; }
+  return { parcial, cerrado };
+}
 export function pendientes(S, desde, hasta) {
-  const pagados = new Set(S.txs.filter(t => t.schedRef).map(t => t.schedRef));
+  const porRef = new Map();
+  for (const t of S.txs) {
+    if (!t.schedRef) continue;
+    const r = porRef.get(t.schedRef) ?? { parcial: 0, cerrado: false };
+    if (t.parcial) r.parcial += t.amount; else r.cerrado = true;
+    porRef.set(t.schedRef, r);
+  }
   return S.schedules.filter(s => !s.pausado).flatMap(s => ocurrencias(s, desde, hasta)
-    .filter(f => !pagados.has(refProg(s, f)))
-    .map(f => ({ prog: s, fecha: f, ref: refProg(s, f), monto: montoSugerido(S, s) })))
+    .filter(f => !porRef.get(refProg(s, f))?.cerrado)
+    .map(f => {
+      const esperado = montoSugerido(S, s), recibido = porRef.get(refProg(s, f))?.parcial ?? 0;
+      return { prog: s, fecha: f, ref: refProg(s, f), monto: Math.max(0, esperado - recibido), esperado, recibido };
+    }))
     .filter(p => p.monto > 0)
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+// "Ya es todo lo que me iba a llegar": cierra una ocurrencia que se recibió por partes aunque sume menos
+// de lo esperado. Solo cambia la marca `parcial` (no montos, fechas ni cuentas), así que no mueve saldos.
+export function cerrarParciales(S, ref) {
+  if (!S.txs.some(t => t.schedRef === ref && t.parcial)) throw new Error('No hay partes registradas de ese pago.');
+  return { ...S, txs: S.txs.map(t => (t.schedRef === ref && t.parcial ? { ...t, parcial: false } : t)) };
 }
 // Para cuotas: nunca sugerir más de lo que todavía debes (la última cuota sale exacta).
 export function montoSugerido(S, s) {
@@ -571,7 +635,7 @@ export function chequeos(S) {
   }
   const vistos = new Map();
   for (const t of S.txs) {
-    if (!t.schedRef) continue;
+    if (!t.schedRef || t.parcial) continue; // las partes de un ingreso comparten schedRef a propósito
     if (vistos.has(t.schedRef)) avisos.push(`El pago programado ${t.note ?? ''} del ${t.schedRef.split('@')[1]} está registrado dos veces.`);
     vistos.set(t.schedRef, t.id);
   }
@@ -580,6 +644,119 @@ export function chequeos(S) {
     if (u > 0.9) avisos.push(`${a.name}: usas el ${Math.round(u * 100)}% de tu límite.`);
   }
   return avisos;
+}
+
+// ---------- inversiones ----------
+// Una cuenta tipo 'inversion' (IBKR, GBM…) es el portafolio. Su saldo libre = efectivo sin invertir;
+// cada cajita = una posición (Google, SCHD…).
+//   · Depositar: transfer débito → inversión (sin cajita). Sale de tu periodo.
+//   · Comprar / vender: transfer dentro de la misma cuenta (libre ↔ cajita) con `acciones` (admite
+//     fracción). No toca débito/efectivo, así que no mueve tu periodo.
+//   · Valor actual: ajuste con `mv: true` sobre la cajita. Mueve patrimonio, nunca el periodo
+//     (reporteQuincena solo mira cuentas líquidas).
+// Acciones e invertido se DERIVAN de los movimientos (costo promedio); no se guardan.
+export const esValuacion = t => t.kind === 'ajuste' && !!t.mv;
+export function posicion(S, envId, hasta = '9999-12-31') {
+  let acciones = 0, invertido = 0, valuado = false;
+  const lista = S.txs.map((t, i) => [t, i])
+    .filter(([t]) => !t.hist && t.date <= hasta && (t.envTo === envId || t.envFrom === envId))
+    .sort((a, b) => a[0].date.localeCompare(b[0].date) || a[1] - b[1]);
+  for (const [t] of lista) {
+    if (esValuacion(t)) { valuado = true; continue; }
+    if (t.envTo === envId && t.envFrom !== envId) { acciones += t.acciones ?? 0; invertido += t.amount; continue; }
+    if (t.envFrom === envId && t.envTo !== envId) {
+      const q = t.acciones ?? 0;
+      if (q > 0 && acciones > 0) {
+        const sq = Math.min(q, acciones);
+        invertido -= Math.round(invertido * sq / acciones);
+        acciones -= sq;
+      } else invertido -= t.amount; // regresaste dinero sin decir acciones: baja lo invertido
+      if (acciones < 1e-9) acciones = 0;
+      invertido = Math.max(0, invertido);
+    }
+  }
+  const valor = saldoCajita(S, envId, hasta);
+  return { acciones, invertido, valor, ganancia: valor - invertido, valuado };
+}
+function cajitaInversion(S, envId) {
+  const e = byId(S.envelopes, envId);
+  if (!e || cuenta(S, e.accountId)?.type !== 'inversion') throw new Error('Esa posición no es de una cuenta de inversión.');
+  return e;
+}
+export function comprar(S, { accountId, envId, nombre, monto, acciones, fecha }) {
+  if (cuenta(S, accountId)?.type !== 'inversion') throw new Error('Elige una cuenta de inversión.');
+  if (!(acciones > 0)) throw new Error('Escribe cuántas acciones compraste (puede ser fracción, ej. 0.25).');
+  let N = S, id = envId;
+  if (!id) {
+    const ya = S.envelopes.find(e => e.accountId === accountId && !e.archivada && e.name.trim().toLowerCase() === (nombre ?? '').trim().toLowerCase());
+    if (ya) id = ya.id;
+    else { N = agregarCajita(N, { name: nombre, accountId }); id = N.envelopes.at(-1).id; }
+  }
+  const e = cajitaInversion(N, id);
+  return agregar(N, { kind: 'transfer', from: accountId, to: accountId, envTo: id, amount: monto, acciones, date: fecha, note: `Compra ${e.name}` });
+}
+export function vender(S, { envId, monto, acciones, fecha }) {
+  const e = cajitaInversion(S, envId);
+  const p = posicion(S, envId);
+  if (!(acciones > 0)) throw new Error('Escribe cuántas acciones vendiste.');
+  if (acciones > p.acciones + 1e-9) throw new Error(`Solo tienes ${+p.acciones.toFixed(6)} acciones de ${e.name}.`);
+  return agregar(S, { kind: 'transfer', from: e.accountId, to: e.accountId, envFrom: envId, amount: monto, acciones, date: fecha, note: `Venta ${e.name}` });
+}
+// Lleva la posición a su valor de mercado de hoy con un ajuste (solo patrimonio).
+export function valuar(S, envId, valor, fecha) {
+  const e = cajitaInversion(S, envId);
+  if (!Number.isInteger(valor) || valor < 0) throw new Error('Valor inválido.');
+  const dif = valor - saldoCajita(S, envId, fecha);
+  if (!dif) return S;
+  return agregar(S, { kind: 'ajuste', mv: true, amount: Math.abs(dif), date: fecha, note: `Valor de mercado · ${e.name}`, [dif > 0 ? 'to' : 'from']: e.accountId, [dif > 0 ? 'envTo' : 'envFrom']: envId });
+}
+
+// ---------- bitácora de horas extra ----------
+// S.horas: [{ id, date, ini: 'HH:MM', fin: 'HH:MM', nota, pedida: fecha|null, pagada: fecha|null }].
+// Es solo un registro de trabajo: NO toca saldos. El dinero entra cuando registras el ingreso "Horas extra".
+const isHora = h => typeof h === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(h);
+const aMin = h => Number(h.slice(0, 2)) * 60 + Number(h.slice(3));
+// Minutos trabajados; si la hora final es menor o igual a la inicial, el turno cruzó la medianoche.
+export function minutosHoras(h) {
+  const d = aMin(h.fin) - aMin(h.ini);
+  return d > 0 ? d : d + 1440;
+}
+export const fmtHoras = min => `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
+function validarHoras(h) {
+  if (!isDate(h.date)) throw new Error('Fecha inválida.');
+  if (!isHora(h.ini) || !isHora(h.fin)) throw new Error('Pon la hora de inicio y la de fin.');
+  if (h.ini === h.fin) throw new Error('La hora de inicio y la de fin son iguales.');
+  return { date: h.date, ini: h.ini, fin: h.fin, nota: (h.nota ?? '').trim().slice(0, 200) };
+}
+export const horas = S => S.horas ?? [];
+export function agregarHoras(S, h) {
+  return { ...S, horas: [...horas(S), { id: uid(), ...validarHoras(h), pedida: null, pagada: null }] };
+}
+export function editarHoras(S, id, h) {
+  return { ...S, horas: horas(S).map(x => (x.id === id ? { ...x, ...validarHoras(h) } : x)) };
+}
+export const borrarHoras = (S, id) => ({ ...S, horas: horas(S).filter(x => x.id !== id) });
+// Corte: todo lo que está por pedir (hasta `fecha`) queda marcado como pedido ese día.
+export function pedirHoras(S, fecha) {
+  if (!horas(S).some(h => !h.pedida && h.date <= fecha)) throw new Error('No hay horas por pedir.');
+  return { ...S, horas: horas(S).map(h => (!h.pedida && h.date <= fecha ? { ...h, pedida: fecha } : h)) };
+}
+export const pagarHoras = (S, pedida, fecha) => ({ ...S, horas: horas(S).map(h => (h.pedida === pedida && !h.pagada ? { ...h, pagada: fecha } : h)) });
+export const deshacerPedido = (S, pedida) => ({ ...S, horas: horas(S).map(h => (h.pedida === pedida && !h.pagada ? { ...h, pedida: null } : h)) });
+// Estimado en centavos con la tarifa por hora (settings.tarifaHora); 0 si no hay tarifa.
+export const montoHoras = (S, min) => Math.round((S.settings.tarifaHora ?? 0) * min / 60);
+export function resumenHoras(S) {
+  const orden = (a, b) => a.date.localeCompare(b.date) || a.ini.localeCompare(b.ini);
+  const suma = l => l.reduce((s, h) => s + minutosHoras(h), 0);
+  const porPedir = horas(S).filter(h => !h.pedida).sort(orden);
+  const lotes = {};
+  for (const h of horas(S)) if (h.pedida && !h.pagada) (lotes[h.pedida] ??= []).push(h);
+  const pagadas = horas(S).filter(h => h.pagada).sort(orden);
+  return {
+    porPedir, minPorPedir: suma(porPedir),
+    pedidas: Object.entries(lotes).sort().map(([fecha, l]) => ({ fecha, lista: l.sort(orden), min: suma(l) })),
+    pagadas, minPagadas: suma(pagadas),
+  };
 }
 
 // ---------- plan de acción importado (JSON padreRicoPlan) ----------

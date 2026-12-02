@@ -215,7 +215,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=24';
+import * as C from './core.js?v=25';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -906,7 +906,7 @@ function vCuentas() {
         ${a.type === 'inversion' ? filasInversion(a, envs) : ''}
         ${a.type !== 'inversion' && envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><button class="fila" data-a="cajita" data-id="${e.id}" aria-label="Editar ${esc(e.name)}"><span>${lu('coins')} ${esc(e.name)}${e.meta ? `<br><span class="muted">meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}</span>` : ''}</span></button><span class="end"><span class="amt">${$$(C.saldoCajita(S, e.id))}</span><button class="small ghost" data-a="cajita" data-id="${e.id}" aria-label="Mover dinero de ${esc(e.name)}">Mover</button></span></div>`).join('') : ''}
         ${progs.length ? `<div class="row desg"><span class="muted">Desglose</span></div>` : ''}
-        ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<button class="row fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}"><span>${lu('calendar')} ${esc(g.name.split(' · ').pop())}<br><span class="muted">${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}</span></span><span class="end"><span class="amt">${$$(fin ? g.amount * n : g.amount)}</span>${lu('chevron-right', 18)}</span></button>`; }).join('')}
+        ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<div class="row"><button class="fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}"><span>${lu('calendar')} ${esc(g.name.split(' · ').pop())}<br><span class="muted">${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}</span></span></button><span class="end"><span class="amt">${$$(fin ? g.amount * n : g.amount)}</span><button class="small ghost" data-a="registrarProg" data-id="${g.id}" data-f="${ps[0].fecha}" aria-label="${cobro ? 'Registrar cobro de' : 'Registrar pago de'} ${esc(g.name)}">${cobro ? 'Cobrar' : 'Pagar'}</button></span></div>`; }).join('')}
         ${(() => { // lo que debe la persona y aún no tiene fecha de cobro
           if (!cobro) return '';
           const resto = s - progs.reduce((t, { s: g, ps }) => t + (g.freq === 'unico' || g.count || g.end ? g.amount * ps.length : 0), 0);

@@ -491,10 +491,10 @@ function vInicio(avisos) {
   ${esActual ? tarjetaPuntaje() : ''}
   ${esActual ? `<div class="nudge">${lu('banknote', 22)}<span><b>Reparte tu ${nomP()}:</b> dale destino a tu dinero libre</span><button class="small" data-a="repartir">Repartir</button></div>` : ''}
   ${S.settings.savPct > 0 ? (() => {
-    // Págate primero: % de tu salario y bono del periodo (lo ya recibido + lo programado por llegar).
+    // Págate primero: % de tu salario, bono y aguinaldo del periodo (lo ya recibido + lo programado por llegar).
     const pct = S.settings.savPct, { base, porLlegar, meta, falta } = metaAhorro(q, rFin);
     return `<h2>Tu ahorro de ${esteP()}</h2><div class="card">
-      <div class="row"><span>Tu ingreso (salario y bono)${porLlegar ? `<br><span class="muted">${$$(base.ingreso)} recibido · ${$$(porLlegar)} por llegar</span>` : ''}</span><b>${$$(base.ingreso + porLlegar)}</b></div>
+      <div class="row"><span>Tu ingreso (salario, bono y aguinaldo)${porLlegar ? `<br><span class="muted">${$$(base.ingreso)} recibido · ${$$(porLlegar)} por llegar</span>` : ''}</span><b>${$$(base.ingreso + porLlegar)}</b></div>
       <div class="row"><span>Te toca ahorrar (${pct}%)</span><b class="mid">${$$(meta)}</b></div>
       <div class="row"><span>Ya apartaste<br><span class="muted">lo que pasaste a ahorro o inversión</span></span><b class="pos">${$$(base.apartado)}</b></div>
       <div class="row total"><span><b>${falta ? 'Te falta apartar' : meta ? 'Meta de ahorro cumplida' : 'Aún no hay ingreso en este periodo'}</b></span>${falta ? `<b class="mid neg">${$$(falta)}</b>` : meta ? lu('check', 20) : ''}</div>
@@ -539,10 +539,10 @@ function baseAhorro(q) {
   const { ingreso, apartado } = C.ahorroPeriodo(S, q, fin);
   return { ingreso, apartado };
 }
-// Meta del periodo: % sobre salario y bono (recibido + programado por llegar) y lo que falta apartar.
+// Meta del periodo: % sobre salario, bono y aguinaldo (recibido + programado por llegar) y lo que falta apartar.
 function metaAhorro(q, r = C.reporteQuincena(S, q)) {
   const base = baseAhorro(q);
-  const porLlegar = r.pendientes.filter(p => p.prog.kind === 'ingreso' && ['salario', 'bono'].includes(p.prog.incomeType)).reduce((t, p) => t + p.monto, 0);
+  const porLlegar = r.pendientes.filter(p => p.prog.kind === 'ingreso' && C.INCOME_AHORRO.includes(p.prog.incomeType)).reduce((t, p) => t + p.monto, 0);
   const meta = Math.round((base.ingreso + porLlegar) * S.settings.savPct / 100);
   return { base, porLlegar, meta, falta: Math.max(0, meta - base.apartado) };
 }
@@ -977,7 +977,7 @@ function vMas() {
   <h2>Periodo, topes y ahorro</h2>
   <div class="card">${campoPeriodo()}<p class="muted" style="margin-top:10px">Topes por ${nomP()}. <b>Hormiga</b>: gastos chicos del día a día (tienda, café, antojos). <b>Salidas</b>: paseos, restaurantes y compras de impulso.</p><div class="grid2"><div><label for="th">Hormiga</label><input id="th" inputmode="decimal" value="${t.hormiga / 100}"></div><div><label for="ts">Salidas</label><input id="ts" inputmode="decimal" value="${t.salida / 100}"></div></div>
     <label class="chk" style="border:0"><input type="checkbox" id="ac" ${S.settings.acumularTopes ? 'checked' : ''}><span>Acumular: lo que sobre se suma al siguiente ${nomP()} y lo que me pase se resta</span></label>
-    <label for="sp">Págate primero (% de salario y bono)</label><input id="sp" type="number" min="0" max="80" value="${S.settings.savPct}">
+    <label for="sp">Págate primero (% de salario, bono y aguinaldo)</label><input id="sp" type="number" min="0" max="80" value="${S.settings.savPct}">
     <label for="sa">Cuenta de ahorro para Págate primero</label><select id="sa"><option value="">—</option>${opcCuentas(S.settings.ahorroCuenta, a => ['ahorro', 'inversion'].includes(a.type))}</select>
     <div class="actions"><button data-a="guardarAjustes">Guardar</button></div></div>
   <h2>Categorías</h2>

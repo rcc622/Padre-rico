@@ -19,6 +19,8 @@ export const INCOME_TYPES = {
 };
 // Solo estos cuentan como ingreso que se repite (promedios y proyecciones).
 export const INCOME_RECURRENTE = ['salario', 'bono', 'horasExtra'];
+// Ingresos sobre los que aplica el % de Págate primero.
+export const INCOME_AHORRO = ['salario', 'bono', 'aguinaldo'];
 export const GRUPOS = { esencial: 'Esencial', hormiga: 'Hormiga', salida: 'Salida' };
 
 // ---------- montos y fechas ----------
@@ -829,13 +831,13 @@ export function resumenHoras(S) {
 // Mismas siete partes y pesos que la v1 (flujo 30, deuda 20, ahorro 15, patrimonio 15, constancia 10,
 // ingreso pasivo 10, metas 10) y la misma penalización por déficit (hasta −15).
 
-// Págate primero de un periodo: salario y bono recibidos, y lo que pasó de tus cuentas líquidas a ahorro o inversión.
+// Págate primero de un periodo: salario, bono y aguinaldo recibidos, y lo que pasó de tus cuentas líquidas a ahorro o inversión.
 export function ahorroPeriodo(S, q, fin = q.end) {
   const tipo = id => cuenta(S, id)?.type;
   let ingreso = 0, apartado = 0;
   for (const t of S.txs) {
     if (enPeriodo(t, q, fin) !== 'si') continue;
-    if (t.kind === 'ingreso' && ['salario', 'bono'].includes(t.incomeType)) ingreso += t.amount;
+    if (t.kind === 'ingreso' && INCOME_AHORRO.includes(t.incomeType)) ingreso += t.amount;
     if (t.kind === 'transfer' && ['ahorro', 'inversion'].includes(tipo(t.to)) && LIQUIDAS.includes(tipo(t.from))) apartado += t.amount;
   }
   const meta = Math.round(ingreso * (S.settings.savPct ?? 0) / 100);
@@ -885,7 +887,7 @@ export function puntaje(S, hoyF = hoy()) {
   parts.push({ k: 'ahorro', label: 'Ahorro (Págate primero)', pts: p3, max: 15,
     hint: !savP ? 'Fija tu porcentaje de Págate primero en Más para ganar hasta 15.'
       : ref.meta === 0 ? `Tu meta es ${S.settings.savPct}%, pero aún no hay salario registrado para medirla.`
-        : `${esAct ? 'Este periodo' : 'El periodo pasado'} apartaste ${$p(ref.apartado)} de ${$p(ref.meta)} (${S.settings.savPct}% de tu salario y bono).${ref.cumplido ? ' Meta cumplida (+5).' : ' Completa la meta para +5.'}${savP < 20 ? ' Con 20% de meta la base llega a 10.' : ''}` });
+        : `${esAct ? 'Este periodo' : 'El periodo pasado'} apartaste ${$p(ref.apartado)} de ${$p(ref.meta)} (${S.settings.savPct}% de tu salario, bono y aguinaldo).${ref.cumplido ? ' Meta cumplida (+5).' : ' Completa la meta para +5.'}${savP < 20 ? ' Con 20% de meta la base llega a 10.' : ''}` });
 
   // 4. Patrimonio neto (0–15): 6 meses de ingreso = 15
   const pat = patrimonio(S, hoyF);

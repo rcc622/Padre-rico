@@ -691,3 +691,16 @@ test('categorías: crear, renombrar, borrar solo si no se usa, y sugerencia por 
   assert.equal(A.txs.at(-1).incomeType, 'aguinaldo');
   assert.ok(!C.INCOME_RECURRENTE.includes('aguinaldo'));
 });
+
+test('Págate primero también aplica al aguinaldo, no a horas extra ni otros ingresos', () => {
+  let S = base();
+  const deb = id(S, 'Débito');
+  S = { ...S, settings: { ...S.settings, savPct: 10 } };
+  const q = C.periodo('2026-12-15');
+  S = C.agregar(S, { kind: 'ingreso', incomeType: 'salario', to: deb, amount: 1225000, date: '2026-12-15' });
+  S = C.agregar(S, { kind: 'ingreso', incomeType: 'aguinaldo', to: deb, amount: 2000000, date: '2026-12-18' });
+  S = C.agregar(S, { kind: 'ingreso', incomeType: 'horasExtra', to: deb, amount: 300000, date: '2026-12-18' });
+  S = C.agregar(S, { kind: 'ingreso', incomeType: 'otro', to: deb, amount: 100000, date: '2026-12-18' });
+  const a = C.ahorroPeriodo(S, q);
+  assert.deepEqual([a.ingreso, a.meta], [3225000, 322500]);
+});

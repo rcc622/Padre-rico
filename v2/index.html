@@ -179,6 +179,7 @@ button.metab:active{transform:none;opacity:.75}
 .mfila small{display:block;color:var(--txt2);font-size:13px}
 .mfila>:last-child{flex:none;font-weight:600;white-space:nowrap}
 .mfila.sug b,.mfila.sug>:last-child{color:var(--sage)}
+.mfila .mpp{font-weight:600}
 .mpct{font-size:14px!important}
 .metap .mdet{margin-top:2px}
 .mpct .ico{color:#8A847B;margin-left:2px;vertical-align:-.12em}
@@ -277,7 +278,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=39';
+import * as C from './core.js?v=40';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -999,9 +1000,10 @@ function metaPatHTML() {
   const em = C.fondoEmergencia(S, HOY()), m = C.avancePatrimonio(S, HOY()), cam = C.camino(S, HOY()), sug = cam.sugerido;
   const tuPct = S.settings.savPct ?? 0;
   const corto = n => mesAnio(finEn(n));
-  const fila = (monto, etiqueta, cuando, cls = '') => `<span class="mfila ${cls}"><span><b>${$r(monto)}</b> por ${nomP()}<small>${etiqueta}</small></span><span>${cuando}</span></span>`;
+  // El % va pegado al monto: es a cuánto equivale de Págate primero (no es avance).
+  const fila = (monto, pctPag, etiqueta, cuando, cls = '') => `<span class="mfila ${cls}"><span><b>${$r(monto)}</b> por ${nomP()}${pctPag ? ` <b class="mpp">(${pctPag}%)</b>` : ''}<small>${etiqueta}</small></span><span>${cuando}</span></span>`;
   // Renglón "tu Págate primero": solo si es distinto de lo sugerido (si no, sería repetir).
-  const tuya = (n, pctSug) => (cam.conTuPct.monto > 0 && n && tuPct !== pctSug ? fila(cam.conTuPct.monto, `tu Págate primero de hoy · ${tuPct}%`, corto(n)) : '');
+  const tuya = (n, pctSug) => (cam.conTuPct.monto > 0 && n && tuPct !== pctSug ? fila(cam.conTuPct.monto, tuPct, 'tu Págate primero de hoy', corto(n)) : '');
   const tabla = (cabeza, filas) => (filas ? `<span class="mtab"><span class="mcab"><span>${cabeza[0]}</span><span>${cabeza[1]}</span></span>${filas}</span>` : '');
   const bloque = (ico, titulo, pill, pct, actual, meta, pie, extra = '', flecha = '') => `<span class="mh"><span>${lu(ico)} <b>${titulo}</b>${pill}</span><span class="mpct">avance ${pct}%${flecha}</span></span>
     <span class="bar" role="progressbar" aria-label="Avance: ${titulo}" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(pct, pct > 0 ? 2 : 0)}%"></i></span>
@@ -1010,7 +1012,7 @@ function metaPatHTML() {
   const emerg = em.meta ? `<div class="metap">${bloque('flag', 'Fondo de emergencia', em.lograda ? ' <span class="pill ok">cubierto</span>' : '', pe, Math.max(0, em.actual), em.meta,
     em.lograda ? `${em.meses.toFixed(1)} meses cubiertos` : `faltan ${$r(em.falta)}`,
     sug?.para === 'emergencia' ? tabla(['Si apartas…', 'lo completas en'],
-      fila(sug.monto, `sugerido${sug.pct ? ` · ${sug.pct}% de tu ingreso` : ''}`, corto(sug.periodos), 'sug') + tuya(cam.conTuPct.emergencia, sug.pct)) : '')}</div>` : '';
+      fila(sug.monto, sug.pct, sug.pct ? `sugerido: un Págate primero de ${sug.pct}%` : 'sugerido', corto(sug.periodos), 'sug') + tuya(cam.conTuPct.emergencia, sug.pct)) : '')}</div>` : '';
   if (!m) return `${emerg}<div class="actions" style="margin-top:12px"><button class="small ghost" data-a="metaPat">${lu('target')} Fijar meta a largo plazo</button></div>`;
   const pct = Math.round(m.avance * 100);
   const ritmo = m.lograda ? ' <span class="pill ok">lograda</span>' : m.vencida ? ' <span class="pill bad">venció</span>' : m.fecha ? ` <span class="pill ${m.alDia ? 'ok' : 'warn'}">${m.alDia ? 'vas al día' : 'vas atrás'}</span>` : '';
@@ -1019,7 +1021,7 @@ function metaPatHTML() {
     m.lograda ? '¡lograda!' : `faltan ${$r(m.falta)}`,
     m.lograda ? '<span class="mdet">Toca para fijar la siguiente.</span>' : m.vencida ? '<span class="mdet">La fecha ya pasó: toca para fijar una nueva.</span>'
       : tabla(['Si tu patrimonio sube…', 'llegas en'],
-        (m.fecha ? fila(m.porPeriodo, `para llegar a tiempo${cam.largoPct ? ` · ${cam.largoPct}% de tu ingreso` : ''}`, mesAnio(m.fecha), 'sug') : '') + (enCurso ? tuya(cam.conTuPct.largo, cam.largoPct) : '')),
+        (m.fecha ? fila(m.porPeriodo, cam.largoPct, cam.largoPct ? `para llegar a tiempo: un Págate primero de ${cam.largoPct}%` : 'para llegar a tiempo', mesAnio(m.fecha), 'sug') : '') + (enCurso ? tuya(cam.conTuPct.largo, cam.largoPct) : '')),
     lu('chevron-right', 16))}</button>`;
 }
 function formMetaPat() {

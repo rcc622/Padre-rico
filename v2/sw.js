@@ -2,7 +2,7 @@
 // Red primero: así nunca corre un core.js viejo con un index.html nuevo. Sin internet, usa el cache.
 // Con internet LENTO o atorado no se queda esperando: a los 4 s abre la copia guardada completa
 // (página y archivos de la misma copia, para no mezclar versiones) y la próxima vez con buena señal se actualiza.
-const C = 'pr2-v39';
+const C = 'pr2-v40';
 const FILES = ['./', './index.html', './core.js', './manifest.json', './icon.svg'];
 const ESPERA = 4000;
 const deCache = new Set(); // pestañas cuya página salió del cache

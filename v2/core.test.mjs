@@ -633,3 +633,61 @@ test('pagos de tarjeta: el corte por pagar entra a la proyección sin contar dob
   const Q = C.agregarProgramado(S, { name: 'Nu completo', kind: 'transfer', amount: 792255, freq: 'unico', start: '2026-12-10', from: deb, to: nu });
   assert.deepEqual(C.pagosTarjetaEn(Q, A, hoyF), []);
 });
+
+test('fusionar: junta cambios distintos de dos dispositivos y solo pregunta si chocan', () => {
+  let B = base();
+  const deb = id(B, 'Débito');
+  B = C.agregar(B, { kind: 'gasto', cat: 'super', from: deb, amount: 10000, date: '2026-12-01', note: 'súper' });
+  const g = B.txs.at(-1);
+  // La nube reordena llaves (jsonb): no debe contar como cambio.
+  const reordena = o => JSON.parse(JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).reverse()) : v)));
+  const L = C.agregar(B, { kind: 'gasto', cat: 'otro', from: deb, amount: 8700, date: '2026-12-01', note: 'Lunch' });
+  let R = C.editar(B, g.id, { note: 'súper semanal' });
+  R = reordena({ ...R, settings: { ...R.settings, savPct: 15 } });
+  const f = C.fusionar(reordena(B), L, R);
+  assert.ok(f.ok, f.conflictos.join());
+  assert.equal(f.S.txs.length, B.txs.length + 1);
+  assert.equal(f.S.txs.find(t => t.id === g.id).note, 'súper semanal'); // cambio de la nube
+  assert.ok(f.S.txs.some(t => t.note === 'Lunch'));                    // cambio del celular
+  assert.equal(f.S.settings.savPct, 15);
+  assert.equal(C.saldo(f.S, deb), C.saldo(B, deb) - 8700);
+  // Borrado en un lado sin cambios en el otro: se respeta.
+  const Lb = C.borrar(B, g.id);
+  assert.ok(!C.fusionar(B, Lb, R).ok); // la nube sí lo editó: conflicto
+  const f2 = C.fusionar(B, Lb, reordena(B));
+  assert.ok(f2.ok && !f2.S.txs.some(t => t.id === g.id));
+  // El mismo movimiento editado distinto en los dos: conflicto, no se elige solo.
+  const L2 = C.editar(B, g.id, { note: 'otra cosa' });
+  const f3 = C.fusionar(B, L2, R);
+  assert.ok(!f3.ok && f3.conflictos.includes('txs:' + g.id));
+  // El mismo cambio en los dos lados: no es conflicto.
+  assert.ok(C.fusionar(B, C.editar(B, g.id, { note: 'x' }), C.editar(B, g.id, { note: 'x' })).ok);
+  // Si juntar deja un saldo imposible, también pregunta.
+  const gastoGrande = s => C.agregar(s, { kind: 'gasto', cat: 'otro', from: deb, amount: C.saldo(B, deb) - 1000, date: '2026-12-02' });
+  assert.ok(!C.fusionar(B, gastoGrande(B), gastoGrande(B)).ok);
+});
+
+test('categorías: crear, renombrar, borrar solo si no se usa, y sugerencia por palabras', () => {
+  let S = base();
+  S = C.agregarCategoria(S, { name: 'Mascotas', grupo: 'salida' });
+  const m = S.cats.at(-1);
+  assert.deepEqual([m.name, m.grupo], ['Mascotas', 'salida']);
+  assert.throws(() => C.agregarCategoria(S, { name: 'mascotas' }), /Ya existe/);
+  assert.throws(() => C.agregarCategoria(S, { name: '  ' }), /nombre/);
+  S = C.editarCategoria(S, m.id, { name: 'Perro', grupo: 'esencial' });
+  assert.deepEqual([S.cats.at(-1).name, S.cats.at(-1).grupo], ['Perro', 'esencial']);
+  S = C.agregar(S, { kind: 'gasto', cat: m.id, from: id(S, 'Débito'), amount: 5000, date: '2026-12-01', note: 'Croquetas' });
+  assert.throws(() => C.borrarCategoria(S, m.id), /No se puede borrar/);
+  const V = C.agregarCategoria(S, { name: 'Vacía' });
+  assert.equal(C.borrarCategoria(V, V.cats.at(-1).id).cats.length, S.cats.length);
+  // Concepto con historial manda; sin historial, palabras comunes.
+  assert.equal(C.categoriaPorConcepto(S, 'Croquetas'), m.id);
+  assert.equal(C.categoriaPorConcepto(S, 'Uber al aeropuerto'), 'viaticos');
+  assert.equal(C.categoriaPorConcepto(S, 'Lunch just'), 'comidaFuera');
+  assert.equal(C.categoriaPorConcepto(S, 'Farmacia Guadalajara'), 'salud');
+  assert.equal(C.categoriaPorConcepto(S, 'zzz desconocido'), null);
+  // Aguinaldo es tipo de ingreso válido y no cuenta como recurrente.
+  const A = C.agregar(S, { kind: 'ingreso', incomeType: 'aguinaldo', to: id(S, 'Débito'), amount: 2000000, date: '2026-12-15' });
+  assert.equal(A.txs.at(-1).incomeType, 'aguinaldo');
+  assert.ok(!C.INCOME_RECURRENTE.includes('aguinaldo'));
+});

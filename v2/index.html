@@ -260,9 +260,12 @@ async function enviarEnlace(email) {
   const r = await fetch(`${SB.url}/auth/v1/otp?redirect_to=${encodeURIComponent(vuelta)}`, { method: 'POST', headers: { apikey: SB.key, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, create_user: true }) });
   if (!r.ok) throw new Error(`No se pudo enviar el enlace (${r.status}): ${(await r.text()).slice(0, 120)}`);
 }
+// `pr2_base`: la versión de la nube que este dispositivo vio por última vez (para juntar cambios sin preguntar).
+const guardarBase = data => { try { localStorage.setItem('pr2_base', JSON.stringify(data)); } catch { localStorage.removeItem('pr2_base'); } };
 function adoptar(data, version, msg) {
   S = C.validarRespaldo(data);
   localStorage.setItem(KEY, JSON.stringify(S));
+  guardarBase(data);
   setSync({ version, pendiente: false, ultima: new Date().toISOString() });
   render(); if (msg) toast(msg);
 }
@@ -275,11 +278,17 @@ async function sincronizar(manual = false) {
     const localConDatos = S.accounts.length > 0;
     if (!remoto) {
       const [row] = await sb('/rest/v1/estado', { method: 'POST', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ data: S, version: 1 }) });
-      setSync({ version: row.version, pendiente: false, ultima: new Date().toISOString() });
+      setSync({ version: row.version, pendiente: false, ultima: new Date().toISOString() }); guardarBase(S);
     } else if (remoto.version > sync.version) {
       const choque = sync.pendiente || (sync.version === 0 && localConDatos && JSON.stringify(remoto.data) !== JSON.stringify(S));
+      const base = choque && sync.version > 0 ? leerJSON('pr2_base') : null;
+      const f = base ? C.fusionar(base, S, remoto.data) : null;
       if (!choque) adoptar(remoto.data, remoto.version, manual ? 'Actualizado desde la nube' : null);
-      else if (confirm(`Hay cambios en otro dispositivo (${new Date(remoto.updated_at).toLocaleString('es-MX')}) y también en este.\n\nAceptar: usar la versión de la NUBE.\nCancelar: usar la de ESTE dispositivo.\n\nLa que no elijas se guarda como respaldo en la nube.`)) {
+      else if (f?.ok) {
+        // Los dos lados cambiaron cosas distintas: se juntan solos y se sube el resultado.
+        S = f.S; localStorage.setItem(KEY, JSON.stringify(S));
+        setSync({ version: remoto.version, pendiente: true }); render(); toast('Junté tus cambios con los de la nube');
+      } else if (confirm(`Hay cambios en otro dispositivo (${new Date(remoto.updated_at).toLocaleString('es-MX')}) y también en este.\n\nAceptar: usar la versión de la NUBE.\nCancelar: usar la de ESTE dispositivo.\n\nLa que no elijas se guarda como respaldo en la nube.`)) {
         await respaldoNube(S, 'choque: versión local descartada');
         adoptar(remoto.data, remoto.version, 'Usando la versión de la nube');
       } else {
@@ -290,7 +299,7 @@ async function sincronizar(manual = false) {
     if (sync.pendiente) {
       const filas = await sb(`/rest/v1/estado?version=eq.${sync.version}`, { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ data: S, version: sync.version + 1 }) });
       if (!filas.length) { sincronizando = false; return sincronizar(manual); } // otro dispositivo subió antes: repetir con lo nuevo
-      setSync({ version: filas[0].version, pendiente: false, ultima: new Date().toISOString() });
+      setSync({ version: filas[0].version, pendiente: false, ultima: new Date().toISOString() }); guardarBase(S);
     }
     syncMsg = '';
     if (manual) toast('Sincronizado ✓');
@@ -354,7 +363,15 @@ const cat = id => S.cats.find(c => c.id === id);
 const acc = id => C.cuenta(S, id);
 const cuentasActivas = (filtro = () => true) => S.accounts.filter(a => !a.archivada && filtro(a));
 const opcCuentas = (sel, filtro) => cuentasActivas(filtro).map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)} · ${esc(C.ACC_TYPES[a.type])}</option>`).join('');
-const opcCats = sel => Object.entries(C.GRUPOS).map(([g, gn]) => `<optgroup label="${gn}">${S.cats.filter(c => c.grupo === g).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('');
+const opcCats = sel => Object.entries(C.GRUPOS).map(([g, gn]) => `<optgroup label="${gn}">${S.cats.filter(c => c.grupo === g).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('') + '<option value="__nueva">+ Nueva categoría…</option>';
+// Campos para crear una categoría sin salir del formulario (aparecen al elegir "+ Nueva categoría…").
+const camposNuevaCat = () => `<div id="ncat" class="hide"><div class="grid2"><div><label for="ncn">Nombre de la categoría</label><input id="ncn" maxlength="40" placeholder="Ej. Mascotas"></div><div><label for="ncg">Grupo</label><select id="ncg">${Object.entries(C.GRUPOS).map(([g, n]) => `<option value="${g}">${n}</option>`).join('')}</select></div></div></div>`;
+// Si se eligió "+ Nueva categoría…", la crea y devuelve [estado, id]; si no, deja todo igual.
+function catElegida(N, d, id) {
+  if (id !== '__nueva') return [N, id];
+  N = C.agregarCategoria(N, { name: $('#ncn', d).value, grupo: $('#ncg', d).value });
+  return [N, N.cats.at(-1).id];
+}
 const cent = v => { const c = C.toCents(v); if (!(c > 0)) throw new Error('Escribe un monto mayor a 0.'); return c; };
 function toast(m) {
   document.querySelectorAll('.toast').forEach(x => x.remove());
@@ -400,6 +417,7 @@ function render() {
   app.innerHTML = { inicio: vInicio, movs: vMovs, cuentas: vCuentas, plan: vPlan, mas: vMas }[tab](avisos);
   enlazar(app);
   pintaSync();
+  if ($('#verApp') && window.caches) caches.keys().then(ks => { const v = ks.find(k => k.startsWith('pr2-')); if (v && $('#verApp')) $('#verApp').textContent = 'Versión de la app: ' + v.replace('pr2-', ''); }).catch(() => {});
 }
 // Delegación: cada botón con data-a="accion" llama a ACC[accion](dataset).
 function enlazar(root) {
@@ -610,7 +628,7 @@ function formMov(tx = null, pre = {}) {
     $('button[type=submit]', d).textContent = tx ? 'Guardar' : tipo === 'he' ? 'Agregar a la bitácora' : 'Registrar';
     if (tipo === 'he') { $('#campos', d).innerHTML = camposHoras(); return $('#hi', d).focus(); }
     let h = monto;
-    if (tipo === 'gasto') h += nota + sel('c', 'Categoría', opcCats, v.cat) + sel('fr', 'Pagado con', s => opcCuentas(s, a => a.type !== 'porCobrar'), v.from) + `<div id="cj"></div>`;
+    if (tipo === 'gasto') h += nota + sel('c', 'Categoría', opcCats, v.cat) + camposNuevaCat() + sel('fr', 'Pagado con', s => opcCuentas(s, a => a.type !== 'porCobrar'), v.from) + `<div id="cj"></div>`;
     if (tipo === 'ingreso') h += `<label for="it">Tipo de ingreso</label><select id="it">${Object.entries(C.INCOME_TYPES).map(([k, n]) => `<option value="${k}" ${k === v.incomeType ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <p class="muted">¿Te regresaron dinero que prestaste, un préstamo o un reembolso? Usa "Mover / pagar" o "Reembolso": no es ingreso.</p>` + sel('to', 'Entra a', s => opcCuentas(s, noLiab), v.to);
     if (tipo === 'transfer') h += sel('fr', 'Sale de', s => opcCuentas(s), v.from) + `<div id="cj"></div>` + sel('to', 'Entra a', s => opcCuentas(s), v.to) + `<div id="cj2"></div>
@@ -635,7 +653,7 @@ function formMov(tx = null, pre = {}) {
     if (tipo === 'gasto') {
       // La categoría se llena sola con la del último gasto de ese concepto, salvo que ya la hayas elegido a mano.
       let tocada = !!tx;
-      $('#c', d).addEventListener('change', () => { tocada = true; });
+      $('#c', d).addEventListener('change', () => { tocada = true; $('#ncat', d).classList.toggle('hide', $('#c', d).value !== '__nueva'); if ($('#c', d).value === '__nueva') $('#ncn', d).focus(); });
       $('#n', d).addEventListener('input', () => { const c = C.categoriaPorConcepto(S, $('#n', d).value); if (c && !tocada) $('#c', d).value = c; });
     }
     $('#fr', d)?.addEventListener('change', pintaCajitas); $('#to', d)?.addEventListener('change', pintaCajitas); pintaCajitas();
@@ -662,7 +680,8 @@ function formMov(tx = null, pre = {}) {
         return d.close();
       }
       const t = { kind: tipo, amount, date, note: val('n') };
-      if (tipo === 'gasto') Object.assign(t, { cat: val('c'), from: val('fr'), envFrom: val('ef') });
+      let B = S; // con "+ Nueva categoría…" la categoría se crea junto con el gasto
+      if (tipo === 'gasto') { let catId; [B, catId] = catElegida(S, d, val('c')); Object.assign(t, { cat: catId, from: val('fr'), envFrom: val('ef') }); }
       if (tipo === 'ingreso') Object.assign(t, { incomeType: val('it'), to: val('to') });
       if (tipo === 'transfer') {
         Object.assign(t, { from: val('fr'), to: val('to'), envFrom: val('ef'), envTo: val('et') });
@@ -671,14 +690,33 @@ function formMov(tx = null, pre = {}) {
       }
       if (tipo === 'reembolso') Object.assign(t, { to: val('to'), cat: val('c') });
       Object.keys(t).forEach(k => t[k] === undefined && delete t[k]);
-      if (tx) set(C.editar(S, tx.id, { ...t, envFrom: t.envFrom ?? null, envTo: t.envTo ?? null }), 'Guardado');
+      if (tx) set(C.editar(B, tx.id, { ...t, envFrom: t.envFrom ?? null, envTo: t.envTo ?? null }), 'Guardado');
       else {
         if (pre.parcial && amount > pre.falta) throw new Error(`Es más de lo que falta (${$$(pre.falta)}). Si llegó completo usa "Recibí todo".`);
-        let N = C.agregar(S, pre.schedRef ? { ...t, schedRef: pre.schedRef, ...(pre.parcial ? { parcial: true } : {}) } : t);
+        let N = C.agregar(B, pre.schedRef ? { ...t, schedRef: pre.schedRef, ...(pre.parcial ? { parcial: true } : {}) } : t);
         if (pre.despues) N = pre.despues(N, date);
         set(N, pre.parcial ? (amount < pre.falta ? `Parte registrada. Faltan ${$$(pre.falta - amount)}` : 'Pago completo') : 'Registrado');
       }
       d.close();
+    }, $('#err', d));
+  });
+}
+
+// Crear o editar una categoría (nombre y grupo); borrar solo si nadie la usa.
+function formCat(c = null) {
+  const usos = c ? C.usosCategoria(S, c.id) : 0;
+  const d = abrir(`<form id="fcat" novalidate><h2 id="dlgTitle">${c ? 'Editar categoría' : 'Nueva categoría'}</h2>
+    <label for="ktn">Nombre</label><input id="ktn" maxlength="40" required value="${esc(c?.name ?? '')}" placeholder="Ej. Mascotas">
+    <label for="ktg">Grupo</label><select id="ktg">${Object.entries(C.GRUPOS).map(([g, n]) => `<option value="${g}" ${g === (c?.grupo ?? 'esencial') ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    <p class="muted" style="margin-top:8px"><b>Hormiga</b> y <b>Salidas</b> cuentan para tus topes; <b>Esencial</b> no.${c ? ` Cambiar el nombre o el grupo aplica a los ${usos} movimientos y pagos que ya la usan.` : ''}</p>
+    <p class="err" id="err" role="alert"></p>
+    <div class="actions">${c ? '<button type="button" class="danger" id="kdel">Borrar</button>' : ''}<button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Guardar</button></div></form>`);
+  $('#kdel', d)?.addEventListener('click', () => intentar(() => { const N = C.borrarCategoria(S, c.id); if (confirm(`¿Borrar la categoría ${c.name}?`)) { set(N, 'Categoría borrada'); d.close(); } }, $('#err', d)));
+  $('#fcat', d).addEventListener('submit', e => {
+    e.preventDefault();
+    intentar(() => {
+      const datos = { name: $('#ktn', d).value, grupo: $('#ktg', d).value };
+      set(c ? C.editarCategoria(S, c.id, datos) : C.agregarCategoria(S, datos), c ? 'Categoría actualizada' : 'Categoría agregada'); d.close();
     }, $('#err', d));
   });
 }
@@ -943,7 +981,9 @@ function vMas() {
     <label for="sa">Cuenta de ahorro para Págate primero</label><select id="sa"><option value="">—</option>${opcCuentas(S.settings.ahorroCuenta, a => ['ahorro', 'inversion'].includes(a.type))}</select>
     <div class="actions"><button data-a="guardarAjustes">Guardar</button></div></div>
   <h2>Categorías</h2>
-  <details class="card"><summary>Grupo de cada categoría</summary>${S.cats.map(c => `<div class="row"><span>${esc(c.name)}</span><select data-a="grupoCat" data-id="${c.id}" aria-label="Grupo de ${esc(c.name)}" style="width:auto">${Object.entries(C.GRUPOS).map(([g, n]) => `<option value="${g}" ${g === c.grupo ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`).join('')}
+  <details class="card"><summary>Tus categorías (${S.cats.length})</summary>
+    <p class="muted">Toca una para cambiarle el nombre, el grupo o borrarla. También puedes crear una nueva desde el gasto, eligiendo "+ Nueva categoría…".</p>
+    ${Object.entries(C.GRUPOS).map(([g, gn]) => `<h3 style="margin-top:14px">${gn}</h3><div class="list">${S.cats.filter(c => c.grupo === g).map(c => { const u = C.usosCategoria(S, c.id); return `<button class="item" data-a="editarCat" data-id="${c.id}"><span class="info"><b><span class="sr">Editar </span>${esc(c.name)}</b><span class="muted">${u ? `${u} uso${u > 1 ? 's' : ''}` : 'sin usar'}</span></span>${lu('chevron-right', 18)}</button>`; }).join('')}</div>`).join('')}
     <div class="actions"><button class="ghost" data-a="nuevaCat">${lu('plus')} Categoría</button></div></details>
   <h2>Sincronización</h2>
   <div class="card"><p class="muted" id="syncInfo" aria-live="polite"></p>
@@ -954,6 +994,7 @@ function vMas() {
   <h2>Respaldo</h2>
   <div class="card"><p class="muted">Descárgalo de vez en cuando, aunque tengas la nube.</p>
     <div class="actions"><button data-a="exportar">Descargar respaldo</button><label class="btn ghost" style="margin:0">Restaurar<input type="file" accept="application/json" data-a="importar" class="sr"></label></div></div>
+  <p class="muted" id="verApp" style="margin:14px 2px 0;text-align:center"></p>
   <details class="card" style="margin-top:12px"><summary>Avanzado: bitácora de Padre Rico v1</summary><p class="muted">Sube un backup de la versión anterior para traer tu bitácora diaria como <b>historial</b> de consulta. No cambia saldos ni topes, y la puedes borrar después.</p>
     <label class="btn ghost wide" style="margin:10px 0 0">Elegir backup v1<input type="file" accept="application/json" data-a="importarV1" class="sr" aria-label="Elegir backup v1"></label>
     ${S.txs.some(t => t.hist) ? `<button class="danger wide" data-a="borrarHist" style="margin-top:8px">Borrar historial importado (${S.txs.filter(t => t.hist).length})</button>` : ''}</details>`;
@@ -1262,10 +1303,8 @@ const ACC = {
     set({ ...S, settings: { ...S.settings, topes: { hormiga: h, salida: sl }, acumularTopes: $('#ac').checked, savPct: sp, ahorroCuenta: $('#sa').value || null } }, 'Ajustes guardados');
   }),
   grupoCat: ({ id }, el) => set({ ...S, cats: S.cats.map(c => (c.id === id ? { ...c, grupo: el.value } : c)) }),
-  nuevaCat: () => {
-    const n = prompt('Nombre de la categoría'); if (!n?.trim()) return;
-    set({ ...S, cats: [...S.cats, { id: 'c_' + Date.now().toString(36), emoji: '🏷️', name: n.trim(), grupo: 'esencial' }] }, 'Categoría agregada');
-  },
+  nuevaCat: () => formCat(),
+  editarCat: ({ id }) => formCat(S.cats.find(c => c.id === id)),
   planChk: ({ n, i }, el) => {
     const plan = { ...S.plan, quincenas: S.plan.quincenas.map(q => (String(q.n) === n ? { ...q, acciones: q.acciones.map((a, j) => (String(j) === i ? { ...a, done: el.checked } : a)) } : q)) };
     set({ ...S, plan });
@@ -1304,7 +1343,18 @@ const ACC = {
 
 render();
 sincronizar();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => {});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js', { scope: './' }).then(reg => {
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update().catch(() => {}));
+  }).catch(() => {});
+  // Llegó una versión nueva de la app: recargar sola (si hay un formulario abierto, al cerrarlo).
+  let yaHabia = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!yaHabia) { yaHabia = true; return; }
+    const d = $('#dlg');
+    if (d.open) d.addEventListener('close', () => location.reload(), { once: true }); else location.reload();
+  });
+}
 </script>
 </body>
 </html>

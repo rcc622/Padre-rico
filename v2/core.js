@@ -15,7 +15,7 @@ export const LIQUIDAS = ['debito', 'efectivo'];
 export const PASIVOS = ['tdc', 'deuda'];
 export const INCOME_TYPES = {
   salario: 'Salario', bono: 'Bono fijo', horasExtra: 'Horas extra',
-  bonoVariable: 'Bono variable', proyecto: 'Proyecto / venta', pasivo: 'Rendimientos, intereses o rentas', otro: 'Otro ingreso',
+  bonoVariable: 'Bono variable', aguinaldo: 'Aguinaldo', proyecto: 'Proyecto / venta', pasivo: 'Rendimientos, intereses o rentas', otro: 'Otro ingreso',
 };
 // Solo estos cuentan como ingreso que se repite (promedios y proyecciones).
 export const INCOME_RECURRENTE = ['salario', 'bono', 'horasExtra'];
@@ -339,12 +339,53 @@ export function borrarCuenta(S, id) {
   return N;
 }
 // Busca la categoría del último gasto con el mismo concepto.
+// Palabras comunes → categoría base, para conceptos que aún no tienen historial.
+const PALABRAS = [
+  ['oxxo', 'oxxo'], ['7 eleven', 'oxxo'], ['7-eleven', 'oxxo'], ['circle k', 'oxxo'],
+  ['starbucks', 'cafe'], ['cafe', 'cafe'], ['café', 'cafe'],
+  ['uber eats', 'comidaFuera'], ['rappi', 'comidaFuera'], ['didi food', 'comidaFuera'], ['restaurante', 'comidaFuera'], ['tacos', 'comidaFuera'], ['pizza', 'comidaFuera'], ['lunch', 'comidaFuera'], ['comida', 'comidaFuera'],
+  ['uber', 'viaticos'], ['didi', 'viaticos'], ['taxi', 'viaticos'], ['caseta', 'viaticos'], ['estacionamiento', 'viaticos'],
+  ['gasolina', 'gasolina'], ['pemex', 'gasolina'],
+  ['farmacia', 'salud'], ['doctor', 'salud'], ['médico', 'salud'], ['medico', 'salud'], ['dentista', 'salud'],
+  ['netflix', 'suscripciones'], ['spotify', 'suscripciones'], ['disney', 'suscripciones'], ['prime video', 'suscripciones'], ['youtube', 'suscripciones'],
+  ['walmart', 'super'], ['soriana', 'super'], ['chedraui', 'super'], ['heb', 'super'], ['costco', 'super'], ['sams', 'super'], ['súper', 'super'], ['super', 'super'],
+  ['cfe', 'servicios'], ['luz', 'servicios'], ['agua', 'servicios'], ['gas', 'servicios'],
+  ['telcel', 'internet'], ['izzi', 'internet'], ['totalplay', 'internet'], ['telmex', 'internet'],
+  ['cine', 'salida'], ['antojo', 'antojo'], ['refresco', 'bebidas'], ['cerveza', 'bebidas'],
+];
+const norm = t => (t ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// Categoría sugerida: la del último gasto con ese mismo concepto; si no hay, por palabras comunes.
 export function categoriaPorConcepto(S, concepto) {
   const k = (concepto ?? '').trim().toLowerCase();
   if (k.length < 3) return null;
   let mejor = null;
   for (const t of S.txs) if (t.kind === 'gasto' && t.note && t.note.trim().toLowerCase() === k && (!mejor || t.date >= mejor.date) && byId(S.cats, t.cat)) mejor = t;
-  return mejor?.cat ?? null;
+  if (mejor) return mejor.cat;
+  const palabras = ` ${norm(k).replace(/[^a-z0-9ñ ]+/g, ' ')} `;
+  const hit = PALABRAS.find(([w]) => palabras.includes(` ${norm(w)} `));
+  return hit && byId(S.cats, hit[1]) ? hit[1] : null;
+}
+// Categorías: agregar, renombrar y borrar (solo si ningún movimiento ni pago programado la usa).
+export function agregarCategoria(S, { name, grupo = 'esencial' }) {
+  const n = (name ?? '').trim();
+  if (!n) throw new Error('Ponle nombre a la categoría.');
+  if (!GRUPOS[grupo]) throw new Error('Grupo inválido.');
+  if (S.cats.some(c => norm(c.name) === norm(n))) throw new Error(`Ya existe la categoría "${n}".`);
+  return { ...S, cats: [...S.cats, { id: 'c_' + uid().replace(/-/g, '').slice(0, 10), emoji: '🏷️', name: n, grupo }] };
+}
+export function editarCategoria(S, id, { name, grupo }) {
+  const c = byId(S.cats, id); if (!c) throw new Error('Categoría inexistente.');
+  const n = name == null ? c.name : name.trim();
+  if (!n) throw new Error('Ponle nombre a la categoría.');
+  if (grupo != null && !GRUPOS[grupo]) throw new Error('Grupo inválido.');
+  if (S.cats.some(x => x.id !== id && norm(x.name) === norm(n))) throw new Error(`Ya existe la categoría "${n}".`);
+  return { ...S, cats: S.cats.map(x => (x.id === id ? { ...x, name: n, grupo: grupo ?? x.grupo } : x)) };
+}
+export const usosCategoria = (S, id) => S.txs.filter(t => t.cat === id).length + S.schedules.filter(x => x.cat === id).length;
+export function borrarCategoria(S, id) {
+  const n = usosCategoria(S, id);
+  if (n) throw new Error(`No se puede borrar: ${n} movimiento${n > 1 ? 's' : ''} o pago${n > 1 ? 's' : ''} programado${n > 1 ? 's' : ''} la usa${n > 1 ? 'n' : ''}. Cámbiales la categoría primero o solo renómbrala.`);
+  return { ...S, cats: S.cats.filter(c => c.id !== id) };
 }
 export function archivarCuenta(S, id) {
   if (saldo(S, id)) throw new Error('Solo puedes archivar una cuenta en $0.');
@@ -878,6 +919,43 @@ export function puntaje(S, hoyF = hoy()) {
 
   const total = Math.min(100, Math.max(0, parts.reduce((t, x) => t + x.pts, 0) - pen));
   return { total, penalty: pen, parts, ingresoMensual: inc, flujo: fl };
+}
+
+// ---------- sincronización: juntar cambios de dos dispositivos ----------
+// Fusión a tres vías: `base` es la versión de la nube que este dispositivo vio por última vez.
+// Cada elemento (por id) toma el lado que cambió; si los dos cambiaron lo mismo de forma distinta, es conflicto
+// y la app pregunta como antes. La comparación ignora el orden de llaves (la nube las reordena) y los null.
+const canon = v => Array.isArray(v) ? v.map(canon)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).filter(k => v[k] != null).sort().map(k => [k, canon(v[k])])) : v;
+export const mismo = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
+const COLECCIONES = ['accounts', 'envelopes', 'txs', 'schedules', 'recons', 'cats', 'horas'];
+export function fusionar(base, local, remoto) {
+  const conflictos = [], out = { ...remoto };
+  const uno = (b, l, r, que) => {
+    if (mismo(l, r) || mismo(l, b)) return r;
+    if (mismo(r, b)) return l;
+    conflictos.push(que); return r;
+  };
+  for (const k of COLECCIONES) {
+    if (base?.[k] == null && local?.[k] == null && remoto?.[k] == null) continue;
+    const B = new Map((base?.[k] ?? []).map(x => [x.id, x])), L = new Map((local?.[k] ?? []).map(x => [x.id, x]));
+    const R = new Map((remoto?.[k] ?? []).map(x => [x.id, x]));
+    const ids = [...R.keys(), ...[...L.keys()].filter(id => !R.has(id))];
+    const res = [];
+    for (const id of ids) {
+      const b = B.get(id), l = L.get(id), r = R.get(id);
+      if (l && r) res.push(uno(b, l, r, `${k}:${id}`));
+      else if (l) { if (!b) res.push(l); else if (!mismo(l, b)) { conflictos.push(`${k}:${id}`); res.push(l); } } // nuevo aquí / borrado allá
+      else if (r) { if (!b) res.push(r); else if (!mismo(r, b)) { conflictos.push(`${k}:${id}`); res.push(r); } } // nuevo allá / borrado aquí
+    }
+    out[k] = res;
+  }
+  for (const k of ['settings', 'plan']) out[k] = uno(base?.[k], local?.[k], remoto?.[k], k);
+  if (!conflictos.length) {
+    try { validarRespaldo(out); } catch (e) { conflictos.push('forma: ' + e.message); }
+    const e = erroresSaldos(out); if (e.length) conflictos.push('saldos: ' + e[0]);
+  }
+  return { ok: !conflictos.length, S: out, conflictos };
 }
 
 // ---------- plan de acción importado (JSON padreRicoPlan) ----------

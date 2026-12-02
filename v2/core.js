@@ -172,7 +172,8 @@ export function avancePatrimonio(S, hoyF = hoy()) {
     out.periodos = n;
     out.porPeriodo = n ? Math.ceil(falta / n) : falta;
     // Ritmo: dónde deberías ir hoy si subieras parejo de `desde` a la fecha.
-    const total = Date.parse(m.fecha) - Date.parse(desde), paso = Date.parse(hoyF) - Date.parse(desde);
+    // Se mide al inicio del periodo actual: tu dinero entra por periodo, así que no vas "atrás" a media quincena.
+    const total = Date.parse(m.fecha) - Date.parse(desde), paso = Date.parse(periodo(hoyF, cfg).start) - Date.parse(desde);
     out.esperado = total > 0 ? Math.round(base + tramo * Math.min(1, Math.max(0, paso / total))) : m.monto;
     out.alDia = actual >= out.esperado;
     // Escalones a 3, 5 y 10 años (los que caben antes de la fecha) y la meta final: cuánto deberías llevar en cada uno.
@@ -987,6 +988,31 @@ export function puntaje(S, hoyF = hoy()) {
 
   const total = Math.min(100, Math.max(0, parts.reduce((t, x) => t + x.pts, 0) - pen));
   return { total, penalty: pen, parts, ingresoMensual: inc, flujo: fl };
+}
+
+// Camino a Padre Rico: cuatro niveles en orden (como un videojuego) y el ahorro sugerido para el nivel en curso.
+// Todo se calcula; el nivel es cuántos escalones seguidos llevas cumplidos desde el primero.
+export function camino(S, hoyF = hoy()) {
+  const cfg = S.settings.periodo ?? PERIODO_DEF, porMes = cfg.semana != null ? 52 / 12 : cfg.dias.length;
+  const p = puntaje(S, hoyF), em = fondoEmergencia(S, hoyF), m = avancePatrimonio(S, hoyF);
+  const pasivo = p.parts.find(x => x.k === 'pasivo').pts > 0;
+  const niveles = [
+    { nombre: 'Control', que: 'Gastas menos de lo que ganas', hecho: p.ingresoMensual > 0 && p.flujo > 0 },
+    { nombre: 'Fondo de emergencia', que: '6 meses de tu gasto + 10% cubiertos', hecho: em.lograda },
+    { nombre: 'Tu dinero trabaja', que: 'Meta a largo plazo fijada, vas al día y ya recibes ingresos pasivos', hecho: !!m && (m.lograda || (!!m.fecha && m.alDia && !m.vencida)) && pasivo },
+    { nombre: 'Padre Rico', que: 'Alcanzaste tu patrimonio a largo plazo', hecho: !!m && m.lograda },
+  ];
+  let nivel = 0;
+  while (nivel < niveles.length && niveles[nivel].hecho) nivel++;
+  // Ahorro sugerido por periodo: primero el fondo de emergencia; ya cubierto, lo que pide la meta a largo plazo.
+  const alPeriodo = v => Math.round(v / porMes / 100) * 100;
+  let sugerido = null;
+  if (em.meta > 0 && !em.lograda) {
+    const deFlujo = p.flujo > 0;
+    const monto = alPeriodo(deFlujo ? p.flujo : p.ingresoMensual * (S.settings.savPct ?? 0) / 100);
+    if (monto > 0) sugerido = { para: 'emergencia', monto, periodos: Math.ceil(em.falta / monto), deFlujo };
+  } else if (m && !m.lograda && m.fecha && !m.vencida) sugerido = { para: 'largo', monto: m.porPeriodo, periodos: m.periodos, deFlujo: false };
+  return { nivel, niveles, sugerido, siguiente: niveles[nivel] ?? null };
 }
 
 // ---------- sincronización: juntar cambios de dos dispositivos ----------

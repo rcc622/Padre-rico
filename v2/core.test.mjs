@@ -767,3 +767,29 @@ test('meta de patrimonio: avance, falta y ritmo salen de los saldos', () => {
   assert.ok(Math.abs(h[0].monto - 32200000) < 30000 && Math.abs(h[1].monto - 53000000) < 30000); // 30% y 50% del tramo desde 1,000,000
   assert.equal(h[2].monto, 105000000);
 });
+
+test('camino a Padre Rico: niveles en orden y ahorro sugerido', () => {
+  let S = C.nuevoEstado();
+  S = C.agregarCuenta(S, { name: 'Débito', type: 'debito', saldoInicial: 2000000, fecha: '2026-11-30' });
+  S = { ...S, settings: { ...S.settings, inicio: '2026-11-30', savPct: 10, topes: { hormiga: 100000, salida: 100000 } } };
+  const deb = id(S, 'Débito');
+  assert.equal(C.camino(S, '2026-12-10').nivel, 0); // sin ingreso programado no hay control
+  S = C.agregarProgramado(S, { name: 'Salario', kind: 'ingreso', incomeType: 'salario', amount: 1000000, freq: 'mensual', days: [15, 30], start: '2026-11-30', to: deb });
+  S = C.agregarProgramado(S, { name: 'Renta', kind: 'gasto', cat: 'renta', amount: 600000, freq: 'mensual', days: [1], start: '2026-11-30', from: deb });
+  // Nivel 1: sobran 10,000 al mes. Fondo = 66,000; tiene 20,000 → faltan 46,000; sugerido 5,000 por quincena → 10 quincenas.
+  let c = C.camino(S, '2026-12-10');
+  assert.equal(c.nivel, 1); assert.equal(c.siguiente.nombre, 'Fondo de emergencia');
+  assert.deepEqual(c.sugerido, { para: 'emergencia', monto: 500000, periodos: 10, deFlujo: true });
+  // Con el fondo cubierto sube a nivel 2 y el sugerido pasa a la meta a largo plazo.
+  S = C.agregar(S, { kind: 'ingreso', to: deb, amount: 5000000, date: '2026-12-01', incomeType: 'bono' });
+  S = { ...S, settings: { ...S.settings, metaPatrimonio: { monto: 100000000, fecha: '2036-12-01', desde: '2026-12-01' } } };
+  c = C.camino(S, '2026-12-10');
+  assert.equal(c.nivel, 2); assert.equal(c.sugerido.para, 'largo');
+  assert.equal(c.sugerido.monto, C.avancePatrimonio(S, '2026-12-10').porPeriodo);
+  // Ingreso pasivo + ir al día = nivel 3; lograr la meta = nivel 4.
+  S = C.agregar(S, { kind: 'ingreso', to: deb, amount: 10000, date: '2026-12-05', incomeType: 'pasivo' });
+  assert.equal(C.camino(S, '2026-12-10').nivel, 3);
+  S = C.agregar(S, { kind: 'ingreso', to: deb, amount: 95000000, date: '2026-12-06', incomeType: 'otro' });
+  c = C.camino(S, '2026-12-10');
+  assert.equal(c.nivel, 4); assert.equal(c.siguiente, null); assert.equal(c.sugerido, null);
+});

@@ -160,6 +160,12 @@ button.row.fila{border-top:1px solid var(--line)}
 div.metap{display:flex}
 button.fila.metap{border-top:1px solid var(--line)}
 .l2.hito{color:var(--txt)}
+.niveles{list-style:none;margin:8px 0 0;padding:0}
+.niveles li{display:flex;gap:4px;align-items:flex-start;padding:8px 0;color:var(--txt2)}
+.niveles li .step{background:var(--bg2);color:var(--txt2);flex:none;margin-top:1px}
+.niveles li.ok,.niveles li.act{color:var(--txt)}
+.niveles li.ok .step{background:var(--sage);color:#fff}
+.niveles li.act .step{background:var(--amber-l);color:var(--amber)}
 .l2.hito .ico{color:var(--sage)}
 .acts2>*{flex:1 1 auto}
 .actions>.quiet{padding:0 8px}
@@ -241,7 +247,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=30';
+import * as C from './core.js?v=31';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -603,16 +609,25 @@ function metaAhorro(q, r = C.reporteQuincena(S, q)) {
 // Lo que falta apartar HOY: el % sobre lo que ya te cayó, menos lo ya apartado.
 // Puntaje Padre Rico: 70+ verde, 40+ azul, menos rojo (igual que la v1).
 const colorPuntaje = n => (n >= 70 ? 'var(--sage)' : n >= 40 ? 'var(--sky)' : 'var(--terra)');
+// Cuándo llegas si apartas lo sugerido (a ahorro, inversión o pago de deudas: todo sube tu patrimonio).
+const textoSugerido = sg => (sg.para === 'emergencia'
+  ? `${sg.deFlujo ? 'Es lo que te sobra según lo programado' : 'Es tu Págate primero'}. Apartándolo completas tu fondo de emergencia en ${sg.periodos} ${sg.periodos === 1 ? 'periodo' : 'periodos'} (${fMesAnio(sg.periodos)}).`
+  : `Es lo que debe subir tu patrimonio cada ${nomP()} para llegar a tu meta a largo plazo en la fecha que fijaste.`);
+const fMesAnio = n => { let q = C.periodo(HOY(), S.settings.periodo); for (let i = 1; i < n && i < 2000; i++) q = C.periodoSig(q, S.settings.periodo); return new Date(q.end + 'T12:00:00').toLocaleDateString('es-MX', { month: 'long', year: 'numeric' }); };
 function tarjetaPuntaje() {
-  const p = C.puntaje(S, HOY());
+  const p = C.puntaje(S, HOY()), cam = C.camino(S, HOY());
   return `<button class="card puntaje" data-a="verPuntaje" aria-haspopup="dialog"><span class="pnum" style="color:${colorPuntaje(p.total)}">${p.total}</span>
-    <span class="info"><b>Tu puntaje Padre Rico</b><span class="muted">de 100 · toca para ver cómo subirlo</span>
+    <span class="info"><b>Tu puntaje Padre Rico</b><span class="muted">de 100 · nivel ${cam.nivel} de 4${cam.nivel ? `: ${cam.niveles[cam.nivel - 1].nombre}` : ''}</span>
     <span class="bar" role="progressbar" aria-label="Puntaje" aria-valuenow="${p.total}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p.total}%;background:${colorPuntaje(p.total)}"></i></span></span>${lu('chevron-right', 18)}</button>`;
 }
 function verPuntaje() {
-  const p = C.puntaje(S, HOY());
+  const p = C.puntaje(S, HOY()), cam = C.camino(S, HOY()), sg = cam.sugerido;
   abrir(`<h2 id="dlgTitle">Tu puntaje: <span style="color:${colorPuntaje(p.total)}">${p.total}</span> de 100</h2>
     <p class="muted">Se calcula solo con lo que tienes programado, tus movimientos y tus saldos de hoy.</p>
+    <h3 style="margin-top:16px">Tu camino a Padre Rico · nivel ${cam.nivel} de 4</h3>
+    <ol class="niveles">${cam.niveles.map((n, i) => `<li class="${n.hecho && i < cam.nivel ? 'ok' : i === cam.nivel ? 'act' : ''}"><span class="step">${n.hecho && i < cam.nivel ? lu('check', 14) : i + 1}</span><span><b>${n.nombre}</b>${i === cam.nivel ? ' <span class="pill warn">en curso</span>' : ''}<br><span class="muted">${n.que}</span></span></li>`).join('')}</ol>
+    ${sg ? `<div class="nudge" style="margin-top:10px">${lu('piggy-bank', 20)}<span><b>Ahorro sugerido: ${$$(sg.monto)} por ${nomP()}</b><br><span class="muted">${textoSugerido(sg)}</span></span></div>` : ''}
+    <h3 style="margin-top:18px">Cómo se arma tu puntaje</h3>
     ${p.parts.map(x => `<div class="pparte"><div class="row"><b>${x.label}</b><span class="amt">${x.pts} <span class="muted">de ${x.max}</span></span></div>
       <div class="bar" role="progressbar" aria-label="${x.label}" aria-valuenow="${x.pts}" aria-valuemin="0" aria-valuemax="${x.max}"><i style="width:${x.pts / x.max * 100}%"></i></div>
       <p class="muted">${esc(x.hint)}</p></div>`).join('')}
@@ -938,14 +953,15 @@ function formValor(a) {
 // ---------- meta de patrimonio ----------
 function metaPatHTML() {
   // 1) Fondo de emergencia: se calcula solo. 2) Meta a largo plazo: la fijas tú.
-  const em = C.fondoEmergencia(S, HOY()), m = C.avancePatrimonio(S, HOY());
+  const em = C.fondoEmergencia(S, HOY()), m = C.avancePatrimonio(S, HOY()), sug = C.camino(S, HOY()).sugerido;
   const barra = (pct, txt) => `<span class="bar" role="progressbar" aria-label="${txt}" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></span>`;
   const pe = Math.round(em.avance * 100);
   const emerg = em.meta ? `<div class="metap"><span class="dos">
     <span class="l1"><span>${lu('flag')} Patrimonio de emergencia ${em.lograda ? '<span class="pill ok">cubierto</span>' : ''}</span><span class="amt">${$$(em.meta)}</span></span>
     ${barra(pe, 'Avance del fondo de emergencia')}
     <span class="l2"><span>${em.lograda ? `Tu patrimonio cubre ${em.meses.toFixed(1)} meses de tu gasto.` : `Te faltan <b>${$$(em.falta)}</b> · hoy cubres ${em.meses.toFixed(1)} meses`}</span><span>${pe}%</span></span>
-    <span class="l2"><span>6 meses de lo que necesitas al mes (${$$(em.mensual)}) + 10% de imprevistos</span></span></span></div>` : '';
+    <span class="l2"><span>6 meses de lo que necesitas al mes (${$$(em.mensual)}) + 10% de imprevistos</span></span>
+    ${sug?.para === 'emergencia' ? `<span class="l2 hito"><span>${lu('piggy-bank')} Ahorro sugerido: <b>${$$(sug.monto)}</b> por ${nomP()} · lo completas en ${fMesAnio(sug.periodos)}</span></span>` : ''}</span></div>` : '';
   if (!m) return `${emerg}<div class="actions" style="margin-top:12px"><button class="small ghost" data-a="metaPat">${lu('target')} Fijar meta a largo plazo</button></div>`;
   const pct = Math.round(m.avance * 100);
   const ritmo = m.lograda ? '<span class="pill ok">lograda</span>' : m.vencida ? '<span class="pill bad">venció</span>' : m.fecha ? `<span class="pill ${m.alDia ? 'ok' : 'warn'}">${m.alDia ? 'vas al día' : 'vas atrás'}</span>` : '';

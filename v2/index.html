@@ -65,6 +65,8 @@ button:hover{background:var(--sage-d)}
 button.ghost:active{background:#D5E3DC}
 .danger,button.danger:hover{background:var(--terra-l);color:var(--terra)}
 button.small{min-height:44px;padding:0 14px;font-size:14px}
+button.quiet,button.quiet:hover{background:transparent;color:var(--sage)}
+button.quiet:active{background:var(--sage-l)}
 button.icon{width:44px;min-height:44px;padding:0;border-radius:50%;background:transparent;color:var(--sage)}
 button.icon:hover,button.icon:active{background:var(--sage-l)}
 button.wide,.btn.wide{width:100%}
@@ -144,6 +146,19 @@ button.row.fila{border-top:1px solid var(--line)}
 .row.desg+button.row.fila{border-top:0}
 .fila .end>.ico{color:#8A847B;margin-left:-4px}
 .row.desg{min-height:0;padding:10px 0 0;font-weight:600}
+/* Renglón de dos líneas: arriba nombre y monto, abajo el detalle. El texto usa todo el ancho y no se parte en cuatro. */
+.dos{display:block;flex:1;min-width:0;text-align:left}
+.l1,.l2{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.l1>:first-child,.l2>:first-child{min-width:0;overflow-wrap:break-word}
+.l2{color:var(--txt2);font-size:14px;line-height:1.35;margin-top:2px}
+.l2>:last-child:not(:first-child){flex:none;white-space:nowrap;font-weight:600}
+.l2 .pill{margin-left:2px;vertical-align:1px}
+.fila>.ico{color:#8A847B;margin-left:2px}
+.acts2{margin-top:2px}
+.acts2>*{flex:1 1 auto}
+.actions>.quiet{padding:0 8px}
+.row.baja{flex-wrap:wrap;row-gap:0}
+.row.baja>.end{flex:1 1 100%;justify-content:flex-end}
 .row.desg+.row{border-top:0}
 .puntaje{display:flex;align-items:center;gap:14px;width:100%;min-height:0;padding:14px 12px 14px 16px;text-align:left;color:var(--txt);font-weight:400;font-size:16px;justify-content:flex-start}
 .puntaje:hover{background:var(--card)}
@@ -220,7 +235,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=27';
+import * as C from './core.js?v=28';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -362,6 +377,8 @@ const navP = q => `<div class="pnav"><button class="icon" data-a="qnaMover" data
 const lu = (n, sz = '1em') => `<svg class="ico" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LU[n]}</svg>`;
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $$ = C.fmt;
+// Renglón de dos líneas: título y monto arriba; detalle (y dato a la derecha) abajo.
+const dos = (t, m, det = '', der = '') => `<span class="dos"><span class="l1"><span>${t}</span><span class="amt">${m}</span></span>${det || der ? `<span class="l2"><span>${det}</span>${der}</span>` : ''}</span>`;
 const HOY = () => C.hoy();
 const fFecha = f => new Date(f + 'T12:00:00').toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' });
 const fCorta = f => new Date(f + 'T12:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
@@ -535,11 +552,10 @@ function vInicio(avisos) {
       <p class="muted" style="margin-top:8px">El porcentaje se cambia en Más → Periodo, topes y ahorro.</p></div>`;
   })() : ''}
   <h2>Pendiente ${esteP()}</h2>
-  <div class="card">${tarjetasQ.map(p => `<div class="row"><span>${lu('credit-card')} Pago ${esc(p.nombre)}<br><span class="muted">${p.fecha < hoy ? 'venció el' : 'antes del'} ${fFecha(p.fecha)} · ${p.estimado ? `estimado del corte del ${fCorta(p.corte)}` : 'para no generar intereses'}</span>${p.fecha < hoy ? ' <span class="pill bad">vencido</span>' : ''}</span>
-    <span class="end"><b>${$$(p.monto)}</b><button class="small ghost" data-a="pagarTarjeta" data-id="${p.cuenta}" data-m="${p.monto}" aria-label="Pagar ${esc(p.nombre)}">Pagar</button></span></div>`).join('')}${rFin.pendientes.length ? rFin.pendientes.map(p => `
-    <div class="row"><span>${esc(p.prog.name)}<br><span class="muted">${fFecha(p.fecha)}${p.recibido ? ` · llevas ${$$(p.recibido)} de ${$$(p.esperado)}` : ''}</span>${p.fecha < hoy ? ` <span class="pill ${p.prog.kind === 'ingreso' ? 'warn' : 'bad'}">${p.prog.kind === 'ingreso' ? 'por confirmar' : 'vencido'}</span>` : ''}</span>
-    <span class="end"><b class="${p.prog.kind === 'ingreso' ? 'pos' : ''}">${$$(p.monto, { signo: p.prog.kind === 'ingreso' })}</b>
-    ${p.prog.kind === 'ingreso' ? `<button class="small ghost" data-a="registrarParte" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar una parte de ${esc(p.prog.name)}">Parte</button>` : ''}
+  <div class="card">${tarjetasQ.map(p => `<div class="row">${dos(`${lu('credit-card')} Pago ${esc(p.nombre)}`, $$(p.monto), `${p.fecha < hoy ? 'venció el' : 'antes del'} ${fFecha(p.fecha)} · ${p.estimado ? `estimado del corte del ${fCorta(p.corte)}` : 'para no pagar intereses'}${p.fecha < hoy ? ' <span class="pill bad">vencido</span>' : ''}`)}
+    <button class="small ghost" data-a="pagarTarjeta" data-id="${p.cuenta}" data-m="${p.monto}" aria-label="Pagar ${esc(p.nombre)}">Pagar</button></div>`).join('')}${rFin.pendientes.length ? rFin.pendientes.map(p => `
+    <div class="row ${p.prog.kind === 'ingreso' ? 'baja' : ''}">${dos(esc(p.prog.name), p.prog.kind === 'ingreso' ? `<span class="pos">${$$(p.monto, { signo: true })}</span>` : $$(p.monto), `${fFecha(p.fecha)}${p.recibido ? ` · llevas ${$$(p.recibido)} de ${$$(p.esperado)}` : ''}${p.fecha < hoy ? ` <span class="pill ${p.prog.kind === 'ingreso' ? 'warn' : 'bad'}">${p.prog.kind === 'ingreso' ? 'por confirmar' : 'vencido'}</span>` : ''}`)}
+    <span class="end">${p.prog.kind === 'ingreso' ? `<button class="small quiet" data-a="registrarParte" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar una parte de ${esc(p.prog.name)}">Parte</button>` : ''}
     <button class="small ghost" data-a="registrarProg" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar ${esc(p.prog.name)}">Registrar</button></span></div>`).join('') : tarjetasQ.length ? '' : `<p class="empty">${lu('check', 22)}<br>Nada pendiente ${esteP()}.</p>`}</div>
   <h2>Horas extra</h2>
   <div class="card"><div class="row" style="border:0"><span>${he.minPorPedir ? `<b>${C.fmtHoras(he.minPorPedir)}</b> por pedir${C.montoHoras(S, he.minPorPedir) ? ` · ≈ ${$$(C.montoHoras(S, he.minPorPedir))}` : ''}` : 'Nada por pedir'}${he.pedidas.length ? `<br><span class="muted">${C.fmtHoras(he.pedidas.reduce((s, l) => s + l.min, 0))} pedidas, por cobrar</span>` : ''}</span>
@@ -830,13 +846,25 @@ function filasInversion(a, envs) {
   return `<div class="row"><span>Efectivo sin invertir<br><span class="muted">listo para comprar acciones</span></span><b>${$$(libre)}</b></div>`
     + envs.map(e => {
       const p = C.posicion(S, e.id);
-      const det = [p.acciones ? `${fAcc(p.acciones)} ${p.acciones === 1 ? 'acción' : 'acciones'}` : 'sin # de acciones', `invertiste ${$$(p.invertido)}`].join(' · ');
-      const gan = p.valuado && p.invertido ? `<br><span class="${p.ganancia >= 0 ? 'pos' : 'neg'}">${$$(p.ganancia, { signo: true })} (${(p.ganancia / p.invertido * 100).toFixed(1)}%)</span>` : '';
-      return `<div class="row"><span>${lu('trending-up')} <b>${esc(e.name)}</b><br><span class="muted">${det}</span></span>
-        <span class="end"><span class="amt" style="text-align:right">${$$(p.valor)}${gan}</span>
-        <button class="small ghost" data-a="invComprar" data-id="${a.id}" data-env="${e.id}" aria-label="Comprar más ${esc(e.name)}">${lu('plus')}</button>
-        ${p.valor > 0 ? `<button class="small ghost" data-a="invVender" data-id="${e.id}" aria-label="Vender ${esc(e.name)}">Vender</button>` : ''}</span></div>`;
+      const nAcc = p.acciones ? `${fAcc(p.acciones)} ${p.acciones === 1 ? 'acción' : 'acciones'}` : 'sin # de acciones';
+      const conGan = p.valuado && p.invertido;
+      const gan = conGan ? `<span class="${p.ganancia >= 0 ? 'pos' : 'neg'}">${$$(p.ganancia, { signo: true })} (${(p.ganancia / p.invertido * 100).toFixed(1)}%)</span>` : '';
+      return `<div class="row"><button class="fila" data-a="invPos" data-id="${e.id}" aria-label="Ver ${esc(e.name)}: comprar, vender o actualizar valor">${dos(`<b>${esc(e.name)}</b>`, $$(p.valor), conGan ? nAcc : `${nAcc} · invertiste ${$$(p.invertido)}`, gan)}${lu('chevron-right', 18)}</button></div>`;
     }).join('');
+}
+// Una posición: sus números y lo que se puede hacer con ella.
+function verPosicion(e) {
+  const p = C.posicion(S, e.id), a = acc(e.accountId);
+  const d = abrir(`<h2 id="dlgTitle">${esc(e.name)}</h2><p class="muted">${esc(a.name)}</p>
+    <div class="row"><span>Valor actual</span><b class="mid">${$$(p.valor)}</b></div>
+    <div class="row"><span>Invertiste</span><span class="amt">${$$(p.invertido)}</span></div>
+    <div class="row"><span>Acciones</span><span class="amt">${p.acciones ? fAcc(p.acciones) : 'sin anotar'}</span></div>
+    ${p.valuado && p.invertido ? `<div class="row"><span>${p.ganancia >= 0 ? 'Ganancia' : 'Pérdida'}</span><span class="amt ${p.ganancia >= 0 ? 'pos' : 'neg'}">${$$(p.ganancia, { signo: true })} (${(p.ganancia / p.invertido * 100).toFixed(1)}%)</span></div>` : ''}
+    <div class="actions">${p.valor > 0 ? `<button type="button" class="ghost" id="pv">Vender</button>` : ''}<button type="button" id="pc">Comprar más</button></div>
+    <div class="actions acts2"><button type="button" class="quiet" id="pval">Actualizar valor</button><button type="button" class="quiet" data-cerrar>Cerrar</button></div>`);
+  $('#pv', d)?.addEventListener('click', () => formVender(e));
+  $('#pc', d).addEventListener('click', () => formComprar(a, e.id));
+  $('#pval', d).addEventListener('click', () => formValor(a));
 }
 function formComprar(a, envId) {
   const envs = S.envelopes.filter(e => e.accountId === a.id && !e.archivada), libre = C.saldoLibre(S, a.id);
@@ -919,18 +947,21 @@ function vCuentas() {
       return `<div class="card">
         <div class="row"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(C.ACC_TYPES[a.type])} · ${rec ? `conciliada al ${fCorta(rec)}` : 'sin conciliar'}</span></div><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
         ${a.type === 'inversion' ? filasInversion(a, envs) : ''}
-        ${a.type !== 'inversion' && envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><button class="fila" data-a="cajita" data-id="${e.id}" aria-label="Editar ${esc(e.name)}"><span>${lu('coins')} ${esc(e.name)}${e.meta ? `<br><span class="muted">meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}</span>` : ''}</span></button><span class="end"><span class="amt">${$$(C.saldoCajita(S, e.id))}</span><button class="small ghost" data-a="cajita" data-id="${e.id}" aria-label="Mover dinero de ${esc(e.name)}">Mover</button></span></div>`).join('') : ''}
+        ${a.type !== 'inversion' && envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><button class="fila" data-a="cajita" data-id="${e.id}" aria-label="${esc(e.name)}: mover dinero o editar">${dos(`${lu('coins')} ${esc(e.name)}`, $$(C.saldoCajita(S, e.id)), e.meta ? `meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}` : '')}${lu('chevron-right', 18)}</button></div>`).join('') : ''}
         ${progs.length ? `<div class="row desg"><span class="muted">Desglose</span></div>` : ''}
-        ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<div class="row"><button class="fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}"><span>${lu('calendar')} ${esc(g.name.split(' · ').pop())}<br><span class="muted">${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}</span></span></button><span class="end"><span class="amt">${$$(fin ? g.amount * n : g.amount)}</span><button class="small ghost" data-a="registrarProg" data-id="${g.id}" data-f="${ps[0].fecha}" aria-label="${cobro ? 'Registrar cobro de' : 'Registrar pago de'} ${esc(g.name)}">${cobro ? 'Cobrar' : 'Pagar'}</button></span></div>`; }).join('')}
+        ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<div class="row"><button class="fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}">${dos(esc(g.name.split(' · ').pop()), $$(fin ? g.amount * n : g.amount), `${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}`)}</button><button class="small ghost" data-a="registrarProg" data-id="${g.id}" data-f="${ps[0].fecha}" aria-label="${cobro ? 'Registrar cobro de' : 'Registrar pago de'} ${esc(g.name)}">${cobro ? 'Cobrar' : 'Pagar'}</button></div>`; }).join('')}
         ${(() => { // lo que debe la persona y aún no tiene fecha de cobro
           if (!cobro) return '';
           const resto = s - progs.reduce((t, { s: g, ps }) => t + (g.freq === 'unico' || g.count || g.end ? g.amount * ps.length : 0), 0);
           return progs.length && resto > 0 ? `<div class="row"><span>Sin fecha de cobro</span><span class="amt">${$$(resto)}</span></div>` : '';
         })()}
-        <div class="actions" style="margin-top:10px"><button class="small ghost" data-a="conciliar" data-id="${a.id}" aria-label="Conciliar ${esc(a.name)}">Conciliar</button>
-        ${a.type === 'inversion' ? `<button class="small" data-a="invDepositar" data-id="${a.id}">Depositar</button><button class="small ghost" data-a="invComprar" data-id="${a.id}">Comprar</button>${envs.length ? `<button class="small ghost" data-a="invValor" data-id="${a.id}">Valor actual</button>` : ''}`
-          : cobro ? `<button class="small ghost" data-a="nuevoCobro" data-id="${a.id}" aria-label="Programar un cobro de ${esc(a.name)}">${lu('plus')} Cobro</button>` : C.esPasivo(a) ? `<button class="small ghost" data-a="nuevoPagoDeuda" data-id="${a.id}" aria-label="Programar un pago a ${esc(a.name)}">${lu('plus')} Pago</button>` : `<button class="small ghost" data-a="nuevaCajita" data-id="${a.id}" aria-label="Nueva cajita en ${esc(a.name)}">${lu('plus')} Cajita</button>`}
-        <button class="small ghost" data-a="editarCuenta" data-id="${a.id}" aria-label="Editar ${esc(a.name)}">Editar</button></div></div>`;
+        ${(() => { // Una acción principal por tarjeta; conciliar y editar quedan discretas.
+          const q2 = `<button class="small quiet" data-a="conciliar" data-id="${a.id}" aria-label="Conciliar ${esc(a.name)}">Conciliar</button><button class="small quiet" data-a="editarCuenta" data-id="${a.id}" aria-label="Editar ${esc(a.name)}">Editar</button>`;
+          if (a.type === 'inversion') return `<div class="actions" style="margin-top:10px"><button class="small ghost" data-a="invDepositar" data-id="${a.id}">Depositar</button><button class="small ghost" data-a="invComprar" data-id="${a.id}">Comprar</button></div>
+            <div class="actions acts2">${envs.length ? `<button class="small quiet" data-a="invValor" data-id="${a.id}">Actualizar valor</button>` : ''}${q2}</div>`;
+          const pr = cobro ? `<button class="small ghost" data-a="nuevoCobro" data-id="${a.id}" aria-label="Programar un cobro de ${esc(a.name)}">${lu('plus')} Cobro</button>` : C.esPasivo(a) ? `<button class="small ghost" data-a="nuevoPagoDeuda" data-id="${a.id}" aria-label="Programar un pago a ${esc(a.name)}">${lu('plus')} Pago</button>` : `<button class="small ghost" data-a="nuevaCajita" data-id="${a.id}" aria-label="Nueva cajita en ${esc(a.name)}">${lu('plus')} Cajita</button>`;
+          return `<div class="actions" style="margin-top:10px">${pr}${q2}</div>`;
+        })()}</div>`;
     }).join('')}`;
   }).join('')}
   <button class="ghost wide" data-a="nuevaCuenta">${lu('plus')} Agregar cuenta</button>`;
@@ -1295,6 +1326,7 @@ const ACC = {
   nuevaCajita: ({ id }) => formCajita(null, id),
   invDepositar: ({ id }) => formMov(null, { kind: 'transfer', from: cuentasActivas(a => a.type === 'debito')[0]?.id, to: id, note: `Depósito a ${acc(id).name}` }),
   invComprar: ({ id, env }) => formComprar(acc(id), env),
+  invPos: ({ id }) => verPosicion(S.envelopes.find(e => e.id === id)),
   invVender: ({ id }) => formVender(S.envelopes.find(e => e.id === id)),
   invValor: ({ id }) => formValor(acc(id)),
   repartir: () => formRepartir(),

@@ -26,7 +26,11 @@ html,body{background:var(--bg);color:var(--txt);font:16px/1.45 var(--sans);-webk
 body{padding:0 0 calc(84px + env(safe-area-inset-bottom))}
 main{max-width:640px;margin:0 auto;padding:12px 16px 24px;outline:0}
 header.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--border);padding:calc(12px + env(safe-area-inset-top)) 16px 12px;display:flex;align-items:center;gap:10px}
-header.top h1{font:700 18px/1.2 var(--serif);letter-spacing:.08em;color:var(--sage);flex:1}
+header.top h1{font:700 18px/1.2 var(--serif);letter-spacing:.08em;color:var(--sage);flex:1;min-width:0}
+.qna{flex:none;text-align:center;font-size:11px;line-height:1.25;color:var(--txt2);white-space:nowrap}
+.qna b{display:block;font-size:12px;color:var(--txt)}
+.qna.larga b{color:var(--warn-txt,#8a5a12)}
+@media(max-width:350px){header.top h1{font-size:15px;letter-spacing:.04em}}
 h2,h3{font-family:var(--serif);text-wrap:balance}
 h2{font-size:19px;line-height:1.25;margin:28px 2px 10px}
 h2.day{font:600 13px/1.3 var(--sans);color:var(--txt2);margin:20px 4px 8px}
@@ -247,7 +251,7 @@ details[open] summary::after{transform:rotate(225deg);margin-top:4px}
 </style>
 </head>
 <body>
-<header class="top"><h1>PADRE RICO</h1><button id="salud" class="pill" type="button" aria-haspopup="dialog"></button></header>
+<header class="top"><h1>PADRE RICO</h1><span id="qna" class="qna hide"></span><button id="salud" class="pill" type="button" aria-haspopup="dialog"></button></header>
 <main id="app" tabindex="-1"></main>
 <button class="fab" id="fab" aria-label="Registrar movimiento"><svg class="ico" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
 <nav class="tabs" aria-label="Secciones">
@@ -278,7 +282,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=42';
+import * as C from './core.js?v=43';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -497,6 +501,16 @@ function render() {
   document.querySelectorAll('nav.tabs button').forEach(b => (b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
   const avisos = C.chequeos(S), pc = S.settings.listo ? C.porConciliar(S, HOY()) : [];
   const salud = $('#salud');
+  // Periodo actual: largo (3 sábados o 3 domingos) o corto. En periodos semanales no aplica.
+  const qn = $('#qna'), np = nomP();
+  if (S.settings.listo && np !== 'semana') {
+    const fs = C.finesDeSemana(C.periodo(HOY(), S.settings.periodo)), fem = np === 'quincena';
+    const cuenta = fs.larga && fs.dom < 3 ? `${fs.sab} sábados` : `${fs.dom} domingos`;
+    const nombre = `${np === 'quincena' ? 'Qna' : np === 'mes' ? 'Mes' : 'Periodo'} ${fs.larga ? (fem ? 'larga' : 'largo') : (fem ? 'corta' : 'corto')}`;
+    qn.innerHTML = `<b>${nombre}</b>${cuenta}`;
+    qn.className = 'qna' + (fs.larga ? ' larga' : '');
+    qn.setAttribute('aria-label', `${nombre.replace('Qna', 'Quincena')}: ${cuenta}`);
+  } else qn.className = 'qna hide';
   // Avisos primero; si no hay y alguna cuenta lleva una semana sin conciliar, el botón lo recuerda.
   salud.innerHTML = S.accounts.length ? (avisos.length ? `${lu('alert')} ${avisos.length} aviso${avisos.length > 1 ? 's' : ''}` : pc.length ? `${lu('equal')} Conciliar${pc.length > 1 ? ` (${pc.length})` : ''}` : `${lu('check')} Todo cuadra`) : '';
   salud.className = 'pill ' + (avisos.length ? 'warn' : pc.length ? 'conc' : 'ok') + (S.accounts.length ? '' : ' hide');
@@ -597,7 +611,7 @@ function vInicio(avisos) {
     return `<h2>Tu ahorro de ${esteP()}</h2><div class="card">
       <div class="row"><span>Tu ingreso (salario, bono y aguinaldo)${porLlegar ? `<br><span class="muted">${$$(base.ingreso)} recibido · ${$$(porLlegar)} por llegar</span>` : ''}</span><b>${$$(base.ingreso + porLlegar)}</b></div>
       <div class="row"><span>Te toca ahorrar (${pct}%)</span><b class="mid">${$$(meta)}</b></div>
-      <div class="row"><span>Ya apartaste${realP != null ? ` <span class="pill ${realP >= pct ? 'ok' : 'warn'}">${realP}% real</span>` : ''}<br><span class="muted">lo que pasaste a ahorro o inversión${realP != null ? ` · de lo que ya te cayó` : ''}</span></span><b class="pos">${$$(base.apartado)}</b></div>
+      <div class="row"><span>Ya apartaste${realP != null ? ` <span class="pill ${realP >= pct ? 'ok' : 'warn'}">${realP}% real</span>` : ''}<br><span class="muted">${base.retirado ? `metiste ${$$(base.metido)} · retiraste ${$$(base.retirado)}` : `lo que pasaste a ahorro o inversión${realP != null ? ` · de lo que ya te cayó` : ''}`}</span></span><b class="pos">${$$(base.apartado)}</b></div>
       <div class="row total"><span><b>${falta ? 'Te falta apartar' : meta ? 'Meta de ahorro cumplida' : 'Aún no hay ingreso en este periodo'}</b></span>${falta ? `<b class="mid neg">${$$(falta)}</b>` : meta ? lu('check', 20) : ''}</div>
       ${meta ? `<div class="bar" role="progressbar" aria-label="Avance de ahorro" aria-valuenow="${Math.round(Math.min(1, base.apartado / meta) * 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100, base.apartado / meta * 100)}%"></i></div>` : ''}
       ${esActual && pagate > 0 ? `<div class="actions" style="margin-top:10px"><button class="small" data-a="pagate" data-m="${pagate}">Apartar ${$$(pagate)} ahora</button></div>` : ''}
@@ -637,8 +651,8 @@ function vInicio(avisos) {
 // Salario + bono cobrados en el periodo y lo ya pasado de débito/efectivo a ahorro o inversión.
 function baseAhorro(q) {
   const fin = HOY() < q.end ? HOY() : q.end;
-  const { ingreso, apartado } = C.ahorroPeriodo(S, q, fin);
-  return { ingreso, apartado };
+  const { ingreso, apartado, metido, retirado } = C.ahorroPeriodo(S, q, fin);
+  return { ingreso, apartado, metido, retirado };
 }
 // Meta del periodo: % sobre salario, bono y aguinaldo (recibido + programado por llegar) y lo que falta apartar.
 function metaAhorro(q, r = C.reporteQuincena(S, q)) {
@@ -652,9 +666,9 @@ function metaAhorro(q, r = C.reporteQuincena(S, q)) {
 function verAhorroReal() {
   const r = C.ahorroReal(S, HOY(), 12);
   abrir(`<h2 id="dlgTitle">Tu Págate primero real</h2>
-    <p class="muted">Lo que de verdad pasaste a ahorro o inversión, entre tu salario, bono y aguinaldo de cada ${nomP()}. Si un periodo metes de más, aquí se nota. Tu meta es ${r.meta}%.</p>
+    <p class="muted">Lo que de verdad pasaste a ahorro o inversión, entre tu salario, bono y aguinaldo de cada ${nomP()}. Si un periodo metes de más, aquí se nota; lo que retiras se resta. Tu meta es ${r.meta}%.</p>
     <div class="row"><span><b>Promedio</b><br><span class="muted">${$$(r.apartado)} apartados de ${$$(r.ingreso)}</span></span><b class="mid ${r.pct >= r.meta ? 'pos' : 'neg'}">${r.pct ?? 0}%</b></div>
-    <div class="list">${r.periodos.map(x => `<div class="row">${dos(`${tituloQ(x.q)}${x.actual ? ' <span class="pill">en curso</span>' : ''}`, x.pct == null ? '—' : `<span class="${x.pct >= r.meta ? 'pos' : 'neg'}">${x.pct}%</span>`, x.ingreso ? `${$$(x.apartado)} de ${$$(x.ingreso)}` : 'sin ingreso registrado')}</div>`).join('')}</div>
+    <div class="list">${r.periodos.map(x => `<div class="row">${dos(`${tituloQ(x.q)}${x.actual ? ' <span class="pill">en curso</span>' : ''}`, x.pct == null ? '—' : `<span class="${x.pct >= r.meta ? 'pos' : 'neg'}">${x.pct}%</span>`, x.ingreso ? `${$$(x.apartado)} de ${$$(x.ingreso)}${x.retirado ? ` · retiraste ${$$(x.retirado)}` : ''}` : 'sin ingreso registrado')}</div>`).join('')}</div>
     <div class="actions"><button type="button" data-cerrar>Entendido</button></div>`);
 }
 const colorPuntaje = n => (n >= 70 ? 'var(--sage)' : n >= 40 ? 'var(--sky)' : 'var(--terra)');

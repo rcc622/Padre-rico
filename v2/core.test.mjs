@@ -819,6 +819,12 @@ test('Págate primero real: % que de verdad apartaste, por periodo y en promedio
   const r = C.ahorroReal(S, '2026-12-20');
   assert.deepEqual(r.periodos.map(x => [x.q.start, x.pct, x.actual]), [['2026-12-15', 25, true], ['2026-11-30', 10, false]]);
   assert.deepEqual([r.ingreso, r.apartado, r.pct, r.n, r.meta], [2000000, 350000, 18, 2, 10]); // 3,500 de 20,000 = 17.5 → 18
+  // Un retiro del ahorro se resta: saca 1,500 → quedan 1,000 netos de 10,000 (10%). Nunca baja de 0.
+  const R = C.agregar(S, { kind: 'transfer', from: nu, to: deb, amount: 150000, date: '2026-12-18' });
+  const p = C.ahorroReal(R, '2026-12-20').periodos[0];
+  assert.deepEqual([p.metido, p.retirado, p.apartado, p.pct], [250000, 150000, 100000, 10]);
+  const R0 = C.agregar(R, { kind: 'transfer', from: nu, to: deb, amount: 200000, date: '2026-12-19' });
+  assert.deepEqual((x => [x.apartado, x.pct])(C.ahorroReal(R0, '2026-12-20').periodos[0]), [0, 0]);
 });
 
 test('camino a Padre Rico: niveles en orden y ahorro sugerido', () => {

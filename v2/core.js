@@ -898,14 +898,20 @@ export function resumenHoras(S) {
 // Págate primero de un periodo: salario, bono y aguinaldo recibidos, y lo que pasó de tus cuentas líquidas a ahorro o inversión.
 export function ahorroPeriodo(S, q, fin = q.end) {
   const tipo = id => cuenta(S, id)?.type;
-  let ingreso = 0, apartado = 0;
+  // Apartado NETO: lo que metiste a ahorro/inversión menos lo que regresaste a débito/efectivo en el mismo periodo
+  // (nunca menos de 0). Así un "meto y saco" no infla tu Págate primero.
+  const AHORRO = ['ahorro', 'inversion'];
+  let ingreso = 0, metido = 0, retirado = 0;
   for (const t of S.txs) {
     if (enPeriodo(t, q, fin) !== 'si') continue;
     if (t.kind === 'ingreso' && INCOME_AHORRO.includes(t.incomeType)) ingreso += t.amount;
-    if (t.kind === 'transfer' && ['ahorro', 'inversion'].includes(tipo(t.to)) && LIQUIDAS.includes(tipo(t.from))) apartado += t.amount;
+    if (t.kind !== 'transfer') continue;
+    if (AHORRO.includes(tipo(t.to)) && LIQUIDAS.includes(tipo(t.from))) metido += t.amount;
+    if (AHORRO.includes(tipo(t.from)) && LIQUIDAS.includes(tipo(t.to))) retirado += t.amount;
   }
+  const apartado = Math.max(0, metido - retirado);
   const meta = Math.round(ingreso * (S.settings.savPct ?? 0) / 100);
-  return { ingreso, apartado, meta, cumplido: meta > 0 && apartado >= meta };
+  return { ingreso, apartado, metido, retirado, meta, cumplido: meta > 0 && apartado >= meta };
 }
 // Págate primero REAL: qué % de tu ingreso (salario, bono, aguinaldo) apartaste de verdad, periodo por periodo.
 // `periodos` va del más reciente al más viejo (hasta n, sin pasar de `settings.inicio`); `pct` del total es el
@@ -916,7 +922,7 @@ export function ahorroReal(S, hoyF = hoy(), n = 6) {
   const periodos = [];
   for (let q = periodo(hoyF, cfg); periodos.length < n && q.end >= inicio; q = periodoAnt(q, cfg)) {
     const r = ahorroPeriodo(S, q, q.end > hoyF ? hoyF : q.end);
-    periodos.push({ q, ingreso: r.ingreso, apartado: r.apartado, pct: pct(r.apartado, r.ingreso), actual: q.end >= hoyF });
+    periodos.push({ q, ingreso: r.ingreso, apartado: r.apartado, metido: r.metido, retirado: r.retirado, pct: pct(r.apartado, r.ingreso), actual: q.end >= hoyF });
   }
   const conIngreso = periodos.filter(x => x.ingreso > 0);
   const ingreso = conIngreso.reduce((t, x) => t + x.ingreso, 0), apartado = conIngreso.reduce((t, x) => t + x.apartado, 0);

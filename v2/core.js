@@ -236,10 +236,17 @@ export function porConciliar(S, hoyF = hoy()) {
     .map(a => ({ cuenta: a, ultima: cerradoHasta(S, a.id) || null }))
     .filter(x => !x.ultima || x.ultima <= limite);
 }
+// El cierre cubre todo lo anterior al día conciliado, y de ese mismo día solo lo que ya estaba registrado al conciliar.
+// Lo que registras DESPUÉS de conciliar con fecha de ese mismo día (concilias en la mañana, gastas en la tarde)
+// sí se permite: se marca `trasCierre` y sigue siendo editable hasta la siguiente conciliación.
 function erroresCierre(S, t) {
   if (t.hist) return [];
-  return [t.from, t.to].filter(Boolean).filter(id => t.date <= cerradoHasta(S, id))
+  return [t.from, t.to].filter(Boolean).filter(id => { const c = cerradoHasta(S, id); return t.date < c || (t.date === c && !t.trasCierre); })
     .map(id => `${cuenta(S, id)?.name} está conciliada hasta ${cerradoHasta(S, id)}. Usa una fecha posterior, o deshaz la conciliación en Cuentas → ${cuenta(S, id)?.name} → Conciliar.`);
+}
+function marcarCierre(S, t) {
+  const { trasCierre, ...tx } = t;
+  return !tx.hist && [tx.from, tx.to].filter(Boolean).some(id => tx.date === cerradoHasta(S, id)) ? { ...tx, trasCierre: true } : tx;
 }
 
 // Recorre el historial completo y revisa que nada quede en negativo donde no puede.
@@ -282,20 +289,20 @@ function commit(S, nuevo, tocados) {
   return nuevo;
 }
 export function agregar(S, t) {
-  const tx = { id: uid(), ...t };
+  const tx = marcarCierre(S, { id: uid(), ...t });
   return commit(S, { ...S, txs: [...S.txs, tx] }, [tx]);
 }
 export function agregarVarios(S, lista) {
-  const txs = lista.map(t => ({ id: uid(), ...t }));
+  const txs = lista.map(t => marcarCierre(S, { id: uid(), ...t }));
   return commit(S, { ...S, txs: [...S.txs, ...txs] }, txs);
 }
 export function editar(S, id, cambios) {
   const viejo = byId(S.txs, id);
   if (!viejo) throw new Error('Movimiento no encontrado.');
-  const nuevoTx = { ...viejo, ...cambios, id };
   // El original también debe estar fuera del periodo cerrado.
   const e = erroresCierre(S, viejo);
   if (e.length) { const err = new Error(e[0]); err.errores = e; throw err; }
+  const nuevoTx = marcarCierre(S, { ...viejo, ...cambios, id });
   return commit(S, { ...S, txs: S.txs.map(t => (t.id === id ? nuevoTx : t)) }, [nuevoTx]);
 }
 export function borrar(S, id) {
@@ -444,7 +451,9 @@ export function conciliar(S, accId, fecha, saldoReal, nota = '') {
   const dif = saldoReal - calc;
   let N = S;
   if (dif) N = agregar(N, { kind: 'ajuste', date: fecha, amount: Math.abs(dif), [dif > 0 ? 'to' : 'from']: accId, note: nota || 'Ajuste de conciliación' });
-  N = { ...N, recons: [...N.recons, { id: uid(), accountId: accId, date: fecha, saldo: saldoReal, calculado: calc, ajusteId: dif ? N.txs.at(-1).id : null }] };
+  // Lo de ese día en esta cuenta ya quedó dentro de esta conciliación: deja de ser "posterior al cierre".
+  const fijar = t => { if (!(t.trasCierre && t.date === fecha && (t.from === accId || t.to === accId))) return t; const { trasCierre, ...x } = t; return x; };
+  N = { ...N, txs: N.txs.map(fijar), recons: [...N.recons, { id: uid(), accountId: accId, date: fecha, saldo: saldoReal, calculado: calc, ajusteId: dif ? N.txs.at(-1).id : null }] };
   return { S: N, diferencia: dif };
 }
 // La última conciliación de una cuenta y el ajuste que creó (conciliaciones viejas no guardaban

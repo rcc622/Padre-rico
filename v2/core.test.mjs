@@ -111,7 +111,7 @@ test('conciliación: crea ajuste visible y bloquea editar el pasado', () => {
   const cafe = S2.txs.find(t => t.cat === 'cafe');
   assert.throws(() => C.borrar(S2, cafe.id), /conciliada/);
   assert.throws(() => C.editar(S2, cafe.id, { amount: 5000 }), /conciliada/);
-  assert.throws(() => C.agregar(S2, { kind: 'gasto', from: deb, amount: 100, cat: 'cafe', date: '2026-12-02' }), /conciliada/);
+  assert.throws(() => C.agregar(S2, { kind: 'gasto', from: deb, amount: 100, cat: 'cafe', date: '2026-12-01' }), /conciliada/);
   // Corregir después del cierre sí se puede, y el cambio llega solo hasta hoy (no se atora en el pasado).
   const S3 = C.agregar(S2, { kind: 'ajuste', to: deb, amount: 80000, date: '2026-12-03', note: 'Depósito mal registrado en cajita' });
   assert.equal(C.saldo(S3, deb, '2026-12-20'), 560000);
@@ -521,7 +521,7 @@ test('deshacer conciliación y cambiar el ajuste por el depósito real', () => {
   S = r.S;
   assert.equal(r.diferencia, 110000);
   assert.equal(C.saldo(S, deb), 500000, 'débito sigue alto: el depósito nunca salió');
-  assert.throws(() => C.agregar(S, { kind: 'transfer', from: deb, to: ib, amount: 110000, date: '2026-11-30' }), /conciliada/);
+  assert.throws(() => C.agregar(S, { kind: 'transfer', from: deb, to: ib, amount: 110000, date: '2026-11-29' }), /conciliada/);
   assert.ok(C.ultimaConciliacion(S, ib).ajuste);
   // Solo deshacer.
   const S1 = C.deshacerConciliacion(S, ib);
@@ -777,6 +777,32 @@ test('conciliación semanal: avisa de las cuentas de banco con 7 días o más si
   assert.deepEqual(n('2026-12-08'), ['Nu', 'Visa']); // 6 días: aún no
   assert.deepEqual(n('2026-12-09'), ['Débito', 'Nu', 'Visa']); // a la semana vuelve a pedirla
   assert.equal(C.porConciliar(S, '2026-12-09')[0].ultima, '2026-12-02');
+});
+
+test('tras conciliar se puede seguir registrando ese mismo día', () => {
+  let S = base();
+  const deb = id(S, 'Débito'), nu = id(S, 'Nu');
+  S = C.agregar(S, { kind: 'ingreso', to: deb, amount: 1000000, date: '2026-12-01', incomeType: 'salario' });
+  S = C.agregar(S, { kind: 'gasto', from: deb, amount: 10000, date: '2026-12-02', cat: S.cats[0].id, note: 'antes' });
+  const antes = S.txs.at(-1).id;
+  S = C.conciliar(S, deb, '2026-12-02', C.saldo(S, deb, '2026-12-02')).S;
+  // Lo que ya estaba ese día queda cerrado; lo anterior también.
+  assert.throws(() => C.editar(S, antes, { amount: 20000 }), /conciliada/);
+  assert.throws(() => C.borrar(S, antes), /conciliada/);
+  assert.throws(() => C.agregar(S, { kind: 'transfer', from: deb, to: nu, amount: 1000, date: '2026-12-01' }), /conciliada/);
+  // Lo nuevo de ese mismo día sí entra, y se puede corregir o borrar.
+  S = C.agregar(S, { kind: 'transfer', from: deb, to: nu, amount: 115000, date: '2026-12-02', note: 'Págate primero' });
+  const nuevo = S.txs.at(-1);
+  assert.equal(nuevo.trasCierre, true);
+  S = C.editar(S, nuevo.id, { amount: 120000 });
+  assert.equal(C.saldo(S, nu), 977400 + 120000);
+  assert.throws(() => C.editar(S, nuevo.id, { date: '2026-12-01' }), /conciliada/);
+  // Moverlo a una fecha posterior le quita la marca.
+  assert.equal(C.editar(S, nuevo.id, { date: '2026-12-03' }).txs.at(-1).trasCierre, undefined);
+  assert.equal(C.borrar(S, nuevo.id).txs.some(t => t.id === nuevo.id), false);
+  // La siguiente conciliación lo cierra como a cualquier otro.
+  const S2 = C.conciliar(S, deb, '2026-12-05', C.saldo(S, deb, '2026-12-05')).S;
+  assert.throws(() => C.borrar(S2, nuevo.id), /conciliada/);
 });
 
 test('Págate primero real: % que de verdad apartaste, por periodo y en promedio', () => {

@@ -250,7 +250,9 @@ async function sb(path, opts = {}) {
   await refrescar();
   const r = await fetch(SB.url + path, { ...opts, headers: { apikey: SB.key, Authorization: `Bearer ${ses.access_token}`, 'Content-Type': 'application/json', ...opts.headers } });
   if (!r.ok) throw new Error(`Nube (${r.status}): ${(await r.text()).slice(0, 160)}`);
-  return r.status === 204 ? null : r.json();
+  // Supabase contesta un POST sin cuerpo (201 vacío): leerlo como texto evita que el choque se quede atorado.
+  const txt = await r.text();
+  return txt ? JSON.parse(txt) : null;
 }
 function cerrarSesion() { ses = null; localStorage.removeItem('pr2_sesion'); setSync({ version: 0 }); }
 async function enviarEnlace(email) {

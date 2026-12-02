@@ -205,10 +205,12 @@ button.metab{padding-bottom:4px}
 .acts2>*{flex:1 1 auto}
 .actions>.quiet{padding:0 8px}
 .row.baja{flex-wrap:wrap;row-gap:0}
-.row.cobro{background:var(--sage-l);margin:6px -10px;padding:10px;border-radius:14px;border-top-color:transparent}
-.row.cobro+.row{border-top-color:transparent}
-.row.cobro .pill.ok{background:#fff;margin-left:0}
-.row.cobro button.ghost{background:#fff}
+/* Dinero que entra (ingresos y lo que te deben): tinte suave. Los renglones seguidos se unen en un solo bloque. */
+.row.cobro{background:#F2F7F4;margin:0 -10px;padding:8px 10px;border-top-color:#E1EBE5}
+.row:not(.cobro)+.row.cobro,.row.cobro:first-child{border-top-color:transparent;border-radius:12px 12px 0 0;margin-top:4px}
+.row.cobro:has(+.row:not(.cobro)),.row.cobro:last-child{border-radius:0 0 12px 12px;margin-bottom:4px}
+.row:not(.cobro)+.row.cobro:has(+.row:not(.cobro)),.row:not(.cobro)+.row.cobro:last-child,.row.cobro:first-child:has(+.row:not(.cobro)),.row.cobro:only-child{border-radius:12px}
+.row.cobro+.row:not(.cobro){border-top-color:transparent}
 .row.baja>.end{flex:1 1 100%;justify-content:flex-end}
 .row.desg+.row{border-top:0}
 .puntaje{display:flex;align-items:center;gap:14px;width:100%;min-height:0;padding:14px 12px 14px 16px;text-align:left;color:var(--txt);font-weight:400;font-size:16px;justify-content:flex-start}
@@ -286,7 +288,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=45';
+import * as C from './core.js?v=46';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -625,7 +627,7 @@ function vInicio(avisos) {
   <h2>Pendiente ${esteP()}</h2>
   <div class="card">${tarjetasQ.map(p => `<div class="row">${dos(`${lu('credit-card')} Pago ${esc(p.nombre)}`, $$(p.monto), `${p.fecha < hoy ? 'venció el' : 'antes del'} ${fFecha(p.fecha)} · ${p.estimado ? `estimado del corte del ${fCorta(p.corte)}` : 'para no pagar intereses'}${p.fecha < hoy ? ' <span class="pill bad">vencido</span>' : ''}`)}
     <button class="small ghost" data-a="pagarTarjeta" data-id="${p.cuenta}" data-m="${p.monto}" aria-label="Pagar ${esc(p.nombre)}">Pagar</button></div>`).join('')}${rFin.pendientes.length ? rFin.pendientes.map(p => `
-    <div class="row ${p.prog.kind === 'ingreso' ? 'baja cobro' : teDeben(p) ? 'cobro' : ''}">${dos(esc(p.prog.name), p.prog.kind === 'ingreso' || teDeben(p) ? `<span class="pos">${$$(p.monto, { signo: true })}</span>` : $$(p.monto), `${teDeben(p) ? '<span class="pill ok">te deben</span> ' : p.prog.kind === 'ingreso' ? '<span class="pill ok">ingreso</span> ' : ''}${fFecha(p.fecha)}${p.recibido ? ` · llevas ${$$(p.recibido)} de ${$$(p.esperado)}` : ''}${p.fecha < hoy ? ` <span class="pill ${p.prog.kind === 'ingreso' || teDeben(p) ? 'warn' : 'bad'}">${p.prog.kind === 'ingreso' ? 'por confirmar' : teDeben(p) ? 'por cobrar' : 'vencido'}</span>` : ''}`)}
+    <div class="row ${p.prog.kind === 'ingreso' ? 'baja cobro' : teDeben(p) ? 'cobro' : ''}">${dos(esc(p.prog.name), p.prog.kind === 'ingreso' || teDeben(p) ? `<span class="pos">${$$(p.monto, { signo: true })}</span>` : $$(p.monto), `${fFecha(p.fecha)}${p.recibido ? ` · llevas ${$$(p.recibido)} de ${$$(p.esperado)}` : ''}${teDeben(p) ? ' <span class="pill ok">te deben</span>' : p.prog.kind === 'ingreso' ? ` <span class="pill ${p.fecha < hoy ? 'warn' : 'ok'}">${p.fecha < hoy ? 'por confirmar' : 'ingreso'}</span>` : p.fecha < hoy ? ' <span class="pill bad">vencido</span>' : ''}`)}
     <span class="end">${p.prog.kind === 'ingreso' ? `<button class="small quiet" data-a="registrarParte" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar una parte de ${esc(p.prog.name)}">Parte</button>` : ''}
     <button class="small ghost" data-a="registrarProg" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar ${esc(p.prog.name)}">Registrar</button></span></div>`).join('') : tarjetasQ.length ? '' : `<p class="empty">${lu('check', 22)}<br>Nada pendiente ${esteP()}.</p>`}</div>
   <h2>Horas extra</h2>

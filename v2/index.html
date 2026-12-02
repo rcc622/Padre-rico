@@ -171,8 +171,15 @@ button.metab:active{transform:none;opacity:.75}
 .mnum b{font-size:17px}
 .mnum>:last-child{color:var(--txt2);font-size:14px}
 .mdet{color:var(--txt2);font-size:14px;line-height:1.4;margin-top:6px}
-.metap .msug{margin-top:10px;font-size:15px;line-height:1.35;color:var(--sage);font-weight:500}
-.msug b{font-weight:700}
+.metap .mtab{margin-top:12px}
+.mtab>span{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.mtab .mcab{color:var(--txt2);font-size:12px;font-weight:600;letter-spacing:.02em;padding-bottom:2px}
+.mtab .mfila{padding:7px 0;border-top:1px solid var(--line);font-size:15px;line-height:1.3}
+.mfila>:first-child{min-width:0}
+.mfila small{display:block;color:var(--txt2);font-size:13px}
+.mfila>:last-child{flex:none;font-weight:600;white-space:nowrap}
+.mfila.sug b,.mfila.sug>:last-child{color:var(--sage)}
+.mpct{font-size:14px!important}
 .metap .mdet{margin-top:2px}
 .mpct .ico{color:#8A847B;margin-left:2px;vertical-align:-.12em}
 .mhitos{margin-top:8px;border:1px solid var(--line);border-radius:var(--r-s);background:var(--bg);padding:2px 12px}
@@ -270,7 +277,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=38';
+import * as C from './core.js?v=39';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -643,6 +650,8 @@ const colorPuntaje = n => (n >= 70 ? 'var(--sage)' : n >= 40 ? 'var(--sky)' : 'v
 const textoSugerido = sg => (sg.para === 'emergencia'
   ? `${sg.deFlujo ? 'Es lo que te sobra según lo programado' : 'Es tu Págate primero'}. Apartándolo completas tu fondo de emergencia en ${sg.periodos} ${sg.periodos === 1 ? 'periodo' : 'periodos'} (${fMesAnio(sg.periodos)}).`
   : `Es lo que debe subir tu patrimonio cada ${nomP()} para llegar a tu meta a largo plazo en la fecha que fijaste.`);
+// Fecha en que termina el periodo número n contando el actual como 1.
+const finEn = n => { let q = C.periodo(HOY(), S.settings.periodo); for (let i = 1; i < n && i < 3000; i++) q = C.periodoSig(q, S.settings.periodo); return q.end; };
 const fMesAnio = n => { let q = C.periodo(HOY(), S.settings.periodo); for (let i = 1; i < n && i < 2000; i++) q = C.periodoSig(q, S.settings.periodo); return new Date(q.end + 'T12:00:00').toLocaleDateString('es-MX', { month: 'long', year: 'numeric' }); };
 function tarjetaPuntaje() {
   const p = C.puntaje(S, HOY()), cam = C.camino(S, HOY());
@@ -985,28 +994,32 @@ const $r = v => $$(Math.round(v / 100) * 100); // pesos cerrados: en metas de es
 const mesAnio = f => new Date(f + 'T12:00:00').toLocaleDateString('es-MX', { month: 'short', year: 'numeric' }).replace('.', '');
 function metaPatHTML() {
   // 1) Fondo de emergencia: se calcula solo. 2) Meta a largo plazo: la fijas tú.
-  // Tarjeta ligera: título y %, barra, "tienes X de Y" y UNA línea de qué hacer. El detalle (escalones, punto de partida) vive en la hoja.
+  // Cada objetivo: título y % de avance, barra, "tienes X de Y" y una tablita "si apartas tanto → llegas en tal fecha"
+  // con dos renglones: lo sugerido y lo que da tu Págate primero de hoy. El detalle (escalones) vive en la hoja.
   const em = C.fondoEmergencia(S, HOY()), m = C.avancePatrimonio(S, HOY()), cam = C.camino(S, HOY()), sug = cam.sugerido;
-  const pagate = pct => (pct ? `≈ ${pct}% de Págate primero · ` : '');
-  // Segunda lectura: qué pasa con el % que tienes hoy (esta es la que se mueve al cambiar tu Págate primero).
-  const tuyo = (n, pct) => (n && pct && (S.settings.savPct ?? 0) !== pct ? `<span class="mdet">Con tu ${S.settings.savPct ?? 0}% de hoy (${$r(cam.conTuPct.monto)}): ${fMesAnio(n)}</span>` : '');
-  const bloque = (ico, titulo, pill, pct, actual, meta, pie, accion = '', nota = '', flecha = '') => `<span class="mh"><span>${lu(ico)} <b>${titulo}</b>${pill}</span><span class="mpct">${pct}%${flecha}</span></span>
+  const tuPct = S.settings.savPct ?? 0;
+  const corto = n => mesAnio(finEn(n));
+  const fila = (monto, etiqueta, cuando, cls = '') => `<span class="mfila ${cls}"><span><b>${$r(monto)}</b> por ${nomP()}<small>${etiqueta}</small></span><span>${cuando}</span></span>`;
+  // Renglón "tu Págate primero": solo si es distinto de lo sugerido (si no, sería repetir).
+  const tuya = (n, pctSug) => (cam.conTuPct.monto > 0 && n && tuPct !== pctSug ? fila(cam.conTuPct.monto, `tu Págate primero de hoy · ${tuPct}%`, corto(n)) : '');
+  const tabla = (cabeza, filas) => (filas ? `<span class="mtab"><span class="mcab"><span>${cabeza[0]}</span><span>${cabeza[1]}</span></span>${filas}</span>` : '');
+  const bloque = (ico, titulo, pill, pct, actual, meta, pie, extra = '', flecha = '') => `<span class="mh"><span>${lu(ico)} <b>${titulo}</b>${pill}</span><span class="mpct">avance ${pct}%${flecha}</span></span>
     <span class="bar" role="progressbar" aria-label="Avance: ${titulo}" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(pct, pct > 0 ? 2 : 0)}%"></i></span>
-    <span class="mnum"><span><b>${$r(actual)}</b> de ${$r(meta)}</span><span>${pie}</span></span>
-    ${accion ? `<span class="msug">${accion}</span>` : ''}${nota ? `<span class="mdet">${nota}</span>` : ''}`;
+    <span class="mnum"><span><b>${$r(actual)}</b> de ${$r(meta)}</span><span>${pie}</span></span>${extra}`;
   const pe = Math.round(em.avance * 100);
   const emerg = em.meta ? `<div class="metap">${bloque('flag', 'Fondo de emergencia', em.lograda ? ' <span class="pill ok">cubierto</span>' : '', pe, Math.max(0, em.actual), em.meta,
     em.lograda ? `${em.meses.toFixed(1)} meses cubiertos` : `faltan ${$r(em.falta)}`,
-    sug?.para === 'emergencia' ? `Aparta <b>${$r(sug.monto)}</b> por ${nomP()}` : '',
-    sug?.para === 'emergencia' ? `${pagate(sug.pct)}listo en ${fMesAnio(sug.periodos)}</span>${tuyo(cam.conTuPct.emergencia, sug.pct)}<span hidden>` : em.lograda ? '' : `Hoy cubres ${em.meses.toFixed(1)} meses de gasto.`)}</div>` : '';
+    sug?.para === 'emergencia' ? tabla(['Si apartas…', 'lo completas en'],
+      fila(sug.monto, `sugerido${sug.pct ? ` · ${sug.pct}% de tu ingreso` : ''}`, corto(sug.periodos), 'sug') + tuya(cam.conTuPct.emergencia, sug.pct)) : '')}</div>` : '';
   if (!m) return `${emerg}<div class="actions" style="margin-top:12px"><button class="small ghost" data-a="metaPat">${lu('target')} Fijar meta a largo plazo</button></div>`;
   const pct = Math.round(m.avance * 100);
   const ritmo = m.lograda ? ' <span class="pill ok">lograda</span>' : m.vencida ? ' <span class="pill bad">venció</span>' : m.fecha ? ` <span class="pill ${m.alDia ? 'ok' : 'warn'}">${m.alDia ? 'vas al día' : 'vas atrás'}</span>` : '';
-  const prox = (m.hitos ?? []).find(h => !h.logrado);
+  const enCurso = !m.lograda && !m.vencida;
   return `${emerg}<button class="metap metab" data-a="metaPat" aria-label="Ver y editar meta a largo plazo: ${esc(m.nombre || 'Patrimonio a largo plazo')}">${bloque('target', esc(m.nombre || 'Patrimonio a largo plazo'), ritmo, pct, Math.max(0, m.actual), m.monto,
     m.lograda ? '¡lograda!' : `faltan ${$r(m.falta)}`,
-    m.lograda || m.vencida || !m.fecha ? '' : `Sube <b>${$r(m.porPeriodo)}</b> por ${nomP()}`,
-    m.lograda ? 'Toca para fijar la siguiente.' : m.vencida ? 'La fecha ya pasó: toca para fijar una nueva.' : prox ? `${pagate(cam.largoPct)}meta para ${mesAnio(m.fecha)}</span>${tuyo(cam.conTuPct.largo, cam.largoPct)}<span hidden>` : '',
+    m.lograda ? '<span class="mdet">Toca para fijar la siguiente.</span>' : m.vencida ? '<span class="mdet">La fecha ya pasó: toca para fijar una nueva.</span>'
+      : tabla(['Si tu patrimonio sube…', 'llegas en'],
+        (m.fecha ? fila(m.porPeriodo, `para llegar a tiempo${cam.largoPct ? ` · ${cam.largoPct}% de tu ingreso` : ''}`, mesAnio(m.fecha), 'sug') : '') + (enCurso ? tuya(cam.conTuPct.largo, cam.largoPct) : '')),
     lu('chevron-right', 16))}</button>`;
 }
 function formMetaPat() {

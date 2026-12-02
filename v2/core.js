@@ -1029,7 +1029,11 @@ export function camino(S, hoyF = hoy()) {
   if (sugerido) sugerido.pct = incPeriodo > 0 ? Math.round(sugerido.monto / incPeriodo * 100) : null;
   // Lo mismo para la meta a largo plazo, aunque el sugerido todavía sea el fondo de emergencia.
   const largoPct = m && !m.lograda && m.fecha && !m.vencida && incPeriodo > 0 ? Math.round(m.porPeriodo / incPeriodo * 100) : null;
-  return { nivel, niveles, sugerido, largoPct, siguiente: niveles[nivel] ?? null };
+  // Con TU Págate primero de hoy: cuánto apartas por periodo y en cuántos periodos llegarías a cada objetivo.
+  const tuMonto = alPeriodo(p.ingresoMensual * (S.settings.savPct ?? 0) / 100);
+  const enPeriodos = falta => (tuMonto > 0 && falta > 0 ? Math.ceil(falta / tuMonto) : null);
+  const conTuPct = { monto: tuMonto, emergencia: em.meta > 0 ? enPeriodos(em.falta) : null, largo: m ? enPeriodos(m.falta) : null };
+  return { nivel, niveles, sugerido, largoPct, conTuPct, siguiente: niveles[nivel] ?? null };
 }
 
 // ---------- sincronización: juntar cambios de dos dispositivos ----------

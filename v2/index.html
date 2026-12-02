@@ -270,7 +270,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=37';
+import * as C from './core.js?v=38';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -987,7 +987,9 @@ function metaPatHTML() {
   // 1) Fondo de emergencia: se calcula solo. 2) Meta a largo plazo: la fijas tú.
   // Tarjeta ligera: título y %, barra, "tienes X de Y" y UNA línea de qué hacer. El detalle (escalones, punto de partida) vive en la hoja.
   const em = C.fondoEmergencia(S, HOY()), m = C.avancePatrimonio(S, HOY()), cam = C.camino(S, HOY()), sug = cam.sugerido;
-  const pagate = pct => (pct ? `≈ ${pct}% de Págate primero (hoy ${S.settings.savPct ?? 0}%) · ` : '');
+  const pagate = pct => (pct ? `≈ ${pct}% de Págate primero · ` : '');
+  // Segunda lectura: qué pasa con el % que tienes hoy (esta es la que se mueve al cambiar tu Págate primero).
+  const tuyo = (n, pct) => (n && pct && (S.settings.savPct ?? 0) !== pct ? `<span class="mdet">Con tu ${S.settings.savPct ?? 0}% de hoy (${$r(cam.conTuPct.monto)}): ${fMesAnio(n)}</span>` : '');
   const bloque = (ico, titulo, pill, pct, actual, meta, pie, accion = '', nota = '', flecha = '') => `<span class="mh"><span>${lu(ico)} <b>${titulo}</b>${pill}</span><span class="mpct">${pct}%${flecha}</span></span>
     <span class="bar" role="progressbar" aria-label="Avance: ${titulo}" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(pct, pct > 0 ? 2 : 0)}%"></i></span>
     <span class="mnum"><span><b>${$r(actual)}</b> de ${$r(meta)}</span><span>${pie}</span></span>
@@ -996,7 +998,7 @@ function metaPatHTML() {
   const emerg = em.meta ? `<div class="metap">${bloque('flag', 'Fondo de emergencia', em.lograda ? ' <span class="pill ok">cubierto</span>' : '', pe, Math.max(0, em.actual), em.meta,
     em.lograda ? `${em.meses.toFixed(1)} meses cubiertos` : `faltan ${$r(em.falta)}`,
     sug?.para === 'emergencia' ? `Aparta <b>${$r(sug.monto)}</b> por ${nomP()}` : '',
-    sug?.para === 'emergencia' ? `${pagate(sug.pct)}listo en ${fMesAnio(sug.periodos)}` : em.lograda ? '' : `Hoy cubres ${em.meses.toFixed(1)} meses de gasto.`)}</div>` : '';
+    sug?.para === 'emergencia' ? `${pagate(sug.pct)}listo en ${fMesAnio(sug.periodos)}</span>${tuyo(cam.conTuPct.emergencia, sug.pct)}<span hidden>` : em.lograda ? '' : `Hoy cubres ${em.meses.toFixed(1)} meses de gasto.`)}</div>` : '';
   if (!m) return `${emerg}<div class="actions" style="margin-top:12px"><button class="small ghost" data-a="metaPat">${lu('target')} Fijar meta a largo plazo</button></div>`;
   const pct = Math.round(m.avance * 100);
   const ritmo = m.lograda ? ' <span class="pill ok">lograda</span>' : m.vencida ? ' <span class="pill bad">venció</span>' : m.fecha ? ` <span class="pill ${m.alDia ? 'ok' : 'warn'}">${m.alDia ? 'vas al día' : 'vas atrás'}</span>` : '';
@@ -1004,7 +1006,7 @@ function metaPatHTML() {
   return `${emerg}<button class="metap metab" data-a="metaPat" aria-label="Ver y editar meta a largo plazo: ${esc(m.nombre || 'Patrimonio a largo plazo')}">${bloque('target', esc(m.nombre || 'Patrimonio a largo plazo'), ritmo, pct, Math.max(0, m.actual), m.monto,
     m.lograda ? '¡lograda!' : `faltan ${$r(m.falta)}`,
     m.lograda || m.vencida || !m.fecha ? '' : `Sube <b>${$r(m.porPeriodo)}</b> por ${nomP()}`,
-    m.lograda ? 'Toca para fijar la siguiente.' : m.vencida ? 'La fecha ya pasó: toca para fijar una nueva.' : prox ? `${pagate(cam.largoPct)}meta para ${mesAnio(m.fecha)}` : '',
+    m.lograda ? 'Toca para fijar la siguiente.' : m.vencida ? 'La fecha ya pasó: toca para fijar una nueva.' : prox ? `${pagate(cam.largoPct)}meta para ${mesAnio(m.fecha)}</span>${tuyo(cam.conTuPct.largo, cam.largoPct)}<span hidden>` : '',
     lu('chevron-right', 16))}</button>`;
 }
 function formMetaPat() {

@@ -791,6 +791,9 @@ test('camino a Padre Rico: niveles en orden y ahorro sugerido', () => {
   let c = C.camino(S, '2026-12-10');
   assert.equal(c.nivel, 1); assert.equal(c.siguiente.nombre, 'Fondo de emergencia');
   assert.deepEqual(c.sugerido, { para: 'emergencia', monto: 500000, periodos: 10, deFlujo: true, pct: 50 }); // 5,000 de 10,000 por quincena
+  // Con su Págate primero de 10% aparta 1,000 por quincena → 46 quincenas; al subirlo a 20%, 23.
+  assert.deepEqual(c.conTuPct, { monto: 100000, emergencia: 46, largo: null });
+  assert.equal(C.camino({ ...S, settings: { ...S.settings, savPct: 20 } }, '2026-12-10').conTuPct.emergencia, 23);
   // El fondo es configurable: 3 meses sin colchón = 30,000 → faltan 10,000 → 2 quincenas.
   const S3 = { ...S, settings: { ...S.settings, emergencia: { meses: 3, colchon: 0 } } };
   assert.deepEqual((({ meta, falta, nMeses, colchon }) => [meta, falta, nMeses, colchon])(C.fondoEmergencia(S3, '2026-12-10')), [3000000, 1000000, 3, 0]);

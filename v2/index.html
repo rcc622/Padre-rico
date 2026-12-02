@@ -278,7 +278,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=40';
+import * as C from './core.js?v=41';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -592,13 +592,16 @@ function vInicio(avisos) {
   ${S.settings.savPct > 0 ? (() => {
     // Págate primero: % de tu salario, bono y aguinaldo del periodo (lo ya recibido + lo programado por llegar).
     const pct = S.settings.savPct, { base, porLlegar, meta, falta } = metaAhorro(q, rFin);
+    // Lo que de verdad llevas apartado, como % de lo que ya te cayó (sube si metes extra), y tu promedio reciente.
+    const realP = base.ingreso > 0 ? Math.round(base.apartado / base.ingreso * 100) : null, real = C.ahorroReal(S, hoy);
     return `<h2>Tu ahorro de ${esteP()}</h2><div class="card">
       <div class="row"><span>Tu ingreso (salario, bono y aguinaldo)${porLlegar ? `<br><span class="muted">${$$(base.ingreso)} recibido · ${$$(porLlegar)} por llegar</span>` : ''}</span><b>${$$(base.ingreso + porLlegar)}</b></div>
       <div class="row"><span>Te toca ahorrar (${pct}%)</span><b class="mid">${$$(meta)}</b></div>
-      <div class="row"><span>Ya apartaste<br><span class="muted">lo que pasaste a ahorro o inversión</span></span><b class="pos">${$$(base.apartado)}</b></div>
+      <div class="row"><span>Ya apartaste${realP != null ? ` <span class="pill ${realP >= pct ? 'ok' : 'warn'}">${realP}% real</span>` : ''}<br><span class="muted">lo que pasaste a ahorro o inversión${realP != null ? ` · de lo que ya te cayó` : ''}</span></span><b class="pos">${$$(base.apartado)}</b></div>
       <div class="row total"><span><b>${falta ? 'Te falta apartar' : meta ? 'Meta de ahorro cumplida' : 'Aún no hay ingreso en este periodo'}</b></span>${falta ? `<b class="mid neg">${$$(falta)}</b>` : meta ? lu('check', 20) : ''}</div>
       ${meta ? `<div class="bar" role="progressbar" aria-label="Avance de ahorro" aria-valuenow="${Math.round(Math.min(1, base.apartado / meta) * 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.min(100, base.apartado / meta * 100)}%"></i></div>` : ''}
       ${esActual && pagate > 0 ? `<div class="actions" style="margin-top:10px"><button class="small" data-a="pagate" data-m="${pagate}">Apartar ${$$(pagate)} ahora</button></div>` : ''}
+      ${real.n > 1 && real.pct != null ? `<button class="fila" data-a="verAhorroReal" style="margin-top:6px" aria-label="Ver tu Págate primero real por ${nomP()}">${dos('Tu promedio real', `${real.pct}%`, `últimos ${real.n} periodos · tu meta es ${pct}%`)}${lu('chevron-right', 18)}</button>` : ''}
       <p class="muted" style="margin-top:8px">El porcentaje se cambia en Más → Periodo, topes y ahorro.</p></div>`;
   })() : ''}
   <h2>Pendiente ${esteP()}</h2>
@@ -646,6 +649,14 @@ function metaAhorro(q, r = C.reporteQuincena(S, q)) {
 }
 // Lo que falta apartar HOY: el % sobre lo que ya te cayó, menos lo ya apartado.
 // Puntaje Padre Rico: 70+ verde, 40+ azul, menos rojo (igual que la v1).
+function verAhorroReal() {
+  const r = C.ahorroReal(S, HOY(), 12);
+  abrir(`<h2 id="dlgTitle">Tu Págate primero real</h2>
+    <p class="muted">Lo que de verdad pasaste a ahorro o inversión, entre tu salario, bono y aguinaldo de cada ${nomP()}. Si un periodo metes de más, aquí se nota. Tu meta es ${r.meta}%.</p>
+    <div class="row"><span><b>Promedio</b><br><span class="muted">${$$(r.apartado)} apartados de ${$$(r.ingreso)}</span></span><b class="mid ${r.pct >= r.meta ? 'pos' : 'neg'}">${r.pct ?? 0}%</b></div>
+    <div class="list">${r.periodos.map(x => `<div class="row">${dos(`${tituloQ(x.q)}${x.actual ? ' <span class="pill">en curso</span>' : ''}`, x.pct == null ? '—' : `<span class="${x.pct >= r.meta ? 'pos' : 'neg'}">${x.pct}%</span>`, x.ingreso ? `${$$(x.apartado)} de ${$$(x.ingreso)}` : 'sin ingreso registrado')}</div>`).join('')}</div>
+    <div class="actions"><button type="button" data-cerrar>Entendido</button></div>`);
+}
 const colorPuntaje = n => (n >= 70 ? 'var(--sage)' : n >= 40 ? 'var(--sky)' : 'var(--terra)');
 // Cuándo llegas si apartas lo sugerido (a ahorro, inversión o pago de deudas: todo sube tu patrimonio).
 const textoSugerido = sg => (sg.para === 'emergencia'
@@ -1467,6 +1478,7 @@ const ACC = {
   invDepositar: ({ id }) => formMov(null, { kind: 'transfer', from: cuentasActivas(a => a.type === 'debito')[0]?.id, to: id, note: `Depósito a ${acc(id).name}` }),
   invComprar: ({ id, env }) => formComprar(acc(id), env),
   metaPat: () => formMetaPat(),
+  verAhorroReal: () => verAhorroReal(),
   guardarEmergencia: () => {
     const meses = Number($('#em').value), colchon = Number($('#ec').value);
     if (!(Number.isInteger(meses) && meses >= 1 && meses <= 36) || !(Number.isInteger(colchon) && colchon >= 0 && colchon <= 100)) return toast('Meses: de 1 a 36. Extra: de 0 a 100%.');

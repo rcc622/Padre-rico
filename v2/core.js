@@ -898,6 +898,21 @@ export function ahorroPeriodo(S, q, fin = q.end) {
   const meta = Math.round(ingreso * (S.settings.savPct ?? 0) / 100);
   return { ingreso, apartado, meta, cumplido: meta > 0 && apartado >= meta };
 }
+// Págate primero REAL: qué % de tu ingreso (salario, bono, aguinaldo) apartaste de verdad, periodo por periodo.
+// `periodos` va del más reciente al más viejo (hasta n, sin pasar de `settings.inicio`); `pct` del total es el
+// promedio ponderado: todo lo apartado entre todo lo ingresado. Sirve para ver lo extra que metes cuando te sobra.
+export function ahorroReal(S, hoyF = hoy(), n = 6) {
+  const cfg = S.settings.periodo ?? PERIODO_DEF, inicio = S.settings.inicio ?? hoyF;
+  const pct = (a, i) => (i > 0 ? Math.round(a / i * 100) : null);
+  const periodos = [];
+  for (let q = periodo(hoyF, cfg); periodos.length < n && q.end >= inicio; q = periodoAnt(q, cfg)) {
+    const r = ahorroPeriodo(S, q, q.end > hoyF ? hoyF : q.end);
+    periodos.push({ q, ingreso: r.ingreso, apartado: r.apartado, pct: pct(r.apartado, r.ingreso), actual: q.end >= hoyF });
+  }
+  const conIngreso = periodos.filter(x => x.ingreso > 0);
+  const ingreso = conIngreso.reduce((t, x) => t + x.ingreso, 0), apartado = conIngreso.reduce((t, x) => t + x.apartado, 0);
+  return { periodos, ingreso, apartado, pct: pct(apartado, ingreso), n: conIngreso.length, meta: S.settings.savPct ?? 0 };
+}
 // Plan mensual: lo que entra y lo que necesitas al mes según lo programado y tus topes.
 export function planMensual(S, hoyF = hoy()) {
   const cfg = S.settings.periodo ?? PERIODO_DEF, inicio = S.settings.inicio ?? hoyF;

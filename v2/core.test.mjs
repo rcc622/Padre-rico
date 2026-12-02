@@ -779,6 +779,22 @@ test('conciliación semanal: avisa de las cuentas de banco con 7 días o más si
   assert.equal(C.porConciliar(S, '2026-12-09')[0].ultima, '2026-12-02');
 });
 
+test('Págate primero real: % que de verdad apartaste, por periodo y en promedio', () => {
+  let S = base();
+  S = { ...S, settings: { ...S.settings, inicio: '2026-11-30', savPct: 10 } };
+  const deb = id(S, 'Débito'), nu = id(S, 'Nu');
+  assert.equal(C.ahorroReal(S, '2026-12-20').pct, null); // sin ingreso no hay porcentaje
+  // 30 nov–14 dic: entra 10,000 y aparta 1,000 (10%). 15–29 dic: entra 10,000 y aparta 2,500 (25%, metió extra).
+  S = C.agregar(S, { kind: 'ingreso', to: deb, amount: 1000000, date: '2026-11-30', incomeType: 'salario' });
+  S = C.agregar(S, { kind: 'transfer', from: deb, to: nu, amount: 100000, date: '2026-12-01' });
+  S = C.agregar(S, { kind: 'ingreso', to: deb, amount: 1000000, date: '2026-12-15', incomeType: 'salario' });
+  S = C.agregar(S, { kind: 'ingreso', to: deb, amount: 300000, date: '2026-12-16', incomeType: 'otro' }); // extra: no es base
+  S = C.agregar(S, { kind: 'transfer', from: deb, to: nu, amount: 250000, date: '2026-12-16' });
+  const r = C.ahorroReal(S, '2026-12-20');
+  assert.deepEqual(r.periodos.map(x => [x.q.start, x.pct, x.actual]), [['2026-12-15', 25, true], ['2026-11-30', 10, false]]);
+  assert.deepEqual([r.ingreso, r.apartado, r.pct, r.n, r.meta], [2000000, 350000, 18, 2, 10]); // 3,500 de 20,000 = 17.5 → 18
+});
+
 test('camino a Padre Rico: niveles en orden y ahorro sugerido', () => {
   let S = C.nuevoEstado();
   S = C.agregarCuenta(S, { name: 'Débito', type: 'debito', saldoInicial: 2000000, fecha: '2026-11-30' });

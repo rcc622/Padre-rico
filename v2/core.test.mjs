@@ -768,6 +768,17 @@ test('meta de patrimonio: avance, falta y ritmo salen de los saldos', () => {
   assert.equal(h[2].monto, 105000000);
 });
 
+test('conciliación semanal: avisa de las cuentas de banco con 7 días o más sin conciliar', () => {
+  let S = base();
+  const n = f => C.porConciliar(S, f).map(x => x.cuenta.name);
+  assert.deepEqual(n('2026-12-02'), ['Débito', 'Nu', 'Visa']); // nunca conciliadas; la deuda Kueski no se pide
+  S = C.conciliar(S, id(S, 'Débito'), '2026-12-02', 500000).S;
+  assert.deepEqual(n('2026-12-02'), ['Nu', 'Visa']);
+  assert.deepEqual(n('2026-12-08'), ['Nu', 'Visa']); // 6 días: aún no
+  assert.deepEqual(n('2026-12-09'), ['Débito', 'Nu', 'Visa']); // a la semana vuelve a pedirla
+  assert.equal(C.porConciliar(S, '2026-12-09')[0].ultima, '2026-12-02');
+});
+
 test('camino a Padre Rico: niveles en orden y ahorro sugerido', () => {
   let S = C.nuevoEstado();
   S = C.agregarCuenta(S, { name: 'Débito', type: 'debito', saldoInicial: 2000000, fecha: '2026-11-30' });

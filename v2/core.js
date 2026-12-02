@@ -227,6 +227,15 @@ function erroresForma(S, t) {
 export function cerradoHasta(S, accId) {
   return S.recons.filter(r => r.accountId === accId).reduce((m, r) => (r.date > m ? r.date : m), '');
 }
+// Conciliación semanal: cuentas de banco (débito, ahorro, tarjeta) activas cuya última conciliación tiene 7 días o más
+// (o que nunca se han conciliado). Solo recordatorio; no toca saldos.
+export const DIAS_CONCILIAR = 7, TIPOS_CONCILIAR = ['debito', 'ahorro', 'tdc'];
+export function porConciliar(S, hoyF = hoy()) {
+  const limite = addDays(hoyF, -DIAS_CONCILIAR);
+  return S.accounts.filter(a => !a.archivada && TIPOS_CONCILIAR.includes(a.type))
+    .map(a => ({ cuenta: a, ultima: cerradoHasta(S, a.id) || null }))
+    .filter(x => !x.ultima || x.ultima <= limite);
+}
 function erroresCierre(S, t) {
   if (t.hist) return [];
   return [t.from, t.to].filter(Boolean).filter(id => t.date <= cerradoHasta(S, id))
@@ -956,7 +965,7 @@ export function puntaje(S, hoyF = hoy()) {
   // 4. Patrimonio de emergencia (0–15): 6 meses de tu gasto + 10% = 15
   const em = fondoEmergencia(S, hoyF), pat = em.actual;
   const p4 = em.meta > 0 && pat > 0 ? Math.min(15, Math.round(pat / em.meta * 15)) : 0;
-  parts.push({ k: 'patrimonio', label: 'Patrimonio de emergencia', pts: p4, max: 15,
+  parts.push({ k: 'patrimonio', label: 'Fondo de emergencia', pts: p4, max: 15,
     hint: !em.meta ? 'Programa tus gastos fijos en Más → Pagos programados para calcular tu fondo de emergencia.'
       : pat <= 0 ? `Tu patrimonio es ${$p(pat)}: en cero o negativo no suma. Tu fondo de emergencia es ${$p(em.meta)} (6 meses de ${$p(em.mensual)} + 10%).`
         : em.lograda ? `Tu patrimonio (${$p(pat)}) ya cubre tu fondo de emergencia de ${$p(em.meta)}: ${em.meses.toFixed(1)} meses de tu gasto.`

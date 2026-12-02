@@ -50,7 +50,7 @@ p{text-wrap:pretty}
 .pill{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;line-height:1.5;padding:2px 9px;border-radius:99px;background:var(--bg2);color:var(--txt2);white-space:nowrap}
 button.pill{min-height:36px;padding:2px 12px;border:0;font-size:13px}
 button.pill:active{transform:scale(.96)}
-.pill.ok{background:var(--sage-l);color:var(--sage)}.pill.bad{background:var(--terra-l);color:var(--terra)}.pill.warn{background:var(--amber-l);color:var(--amber)}
+.pill.conc{background:#E1E9F0;color:var(--sky)}.pill.ok{background:var(--sage-l);color:var(--sage)}.pill.bad{background:var(--terra-l);color:var(--terra)}.pill.warn{background:var(--amber-l);color:var(--amber)}
 .alert{display:flex;gap:10px;align-items:flex-start;border:1px solid #E3BDB3;background:var(--terra-l);color:#5E2419;padding:12px 14px;border-radius:var(--r-s);margin-bottom:10px;font-size:14px}
 .alert.warn{border-color:#E2CDA6;background:var(--amber-l);color:#553812}
 .alert .ico{margin-top:2px}
@@ -155,10 +155,31 @@ button.row.fila{border-top:1px solid var(--line)}
 .l2 .pill{margin-left:2px;vertical-align:1px}
 .fila>.ico{color:#8A847B;margin-left:2px}
 .acts2{margin-top:2px}
-.metap{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
-.metap .bar{display:block;margin:8px 0 4px}
-div.metap{display:flex}
-button.fila.metap{border-top:1px solid var(--line)}
+/* Tarjeta Patrimonio: fondo de emergencia y meta a largo plazo */
+.metap{display:block;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+button.metab{width:100%;min-height:0;padding-left:0;padding-right:0;padding-bottom:0;background:none;border:0;border-top:1px solid var(--line);border-radius:0;color:inherit;font:inherit;font-weight:400;text-align:left}
+button.metab:hover{background:none}
+button.metab:active{transform:none;opacity:.75}
+.metap>span{display:block}
+.metap .mh{display:flex;align-items:baseline;justify-content:space-between;gap:12px;font-size:16px;line-height:1.3}
+.mh>:first-child{min-width:0;overflow-wrap:break-word}
+.mh .ico{color:var(--sage)}
+.mh .pill{margin-left:4px;vertical-align:1px}
+.mpct{flex:none;font-weight:700;font-size:16px;color:var(--sage)}
+.metap .bar{height:10px;margin:10px 0 8px}
+.metap .mnum{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:15px;line-height:1.35}
+.mnum b{font-size:17px}
+.mnum>:last-child{color:var(--txt2);font-size:14px}
+.mdet{color:var(--txt2);font-size:14px;line-height:1.4;margin-top:6px}
+.metap .msug{display:flex;gap:10px;align-items:center;margin-top:10px;padding:10px 12px;border-radius:var(--r-s);background:var(--sage-l);font-size:14px;line-height:1.4}
+.msug .ico{color:var(--sage)}
+.metap .mhitos{margin-top:12px;border:1px solid var(--line);border-radius:var(--r-s);background:var(--bg);padding:2px 12px}
+.mhitos>span{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:7px 0;font-size:14px}
+.mhitos>span+span{border-top:1px solid var(--line)}
+.mhitos small{color:var(--txt2);font-size:14px}
+.mhitos b{white-space:nowrap}
+.mhitos .ok b{color:var(--sage)}
+.metap .meditar{display:flex;align-items:center;justify-content:flex-end;gap:2px;min-height:44px;margin-top:2px;color:var(--sage);font-size:14px;font-weight:600}
 .l2.hito{color:var(--txt)}
 .niveles{list-style:none;margin:8px 0 0;padding:0}
 .niveles li{display:flex;gap:4px;align-items:flex-start;padding:8px 0;color:var(--txt2)}
@@ -247,7 +268,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=31';
+import * as C from './core.js?v=32';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -449,19 +470,26 @@ const AYUDA_AVISO = [
   [/de tu límite/, 'No es un error: es una alerta de que la tarjeta está casi al tope. Desaparece cuando pagues la tarjeta y el uso baje de 90%.'],
 ];
 function verAvisos() {
-  const avisos = C.chequeos(S);
-  abrir(`<h2 id="dlgTitle">${avisos.length ? `${avisos.length} aviso${avisos.length > 1 ? 's' : ''}` : 'Todo cuadra'}</h2>
+  const avisos = C.chequeos(S), pc = C.porConciliar(S, HOY());
+  const d = abrir(`<h2 id="dlgTitle">${avisos.length ? `${avisos.length} aviso${avisos.length > 1 ? 's' : ''}` : pc.length ? 'Toca conciliar' : 'Todo cuadra'}</h2>
     ${avisos.length ? avisos.map(a => `<div class="alert warn" style="display:block;margin-top:12px"><b>${esc(a)}</b><p style="margin-top:6px">${AYUDA_AVISO.find(([re]) => re.test(a))?.[1] ?? 'Revisa tus movimientos recientes; si no encuentras el origen, concilia la cuenta con tu banco.'}</p></div>`).join('')
+      : pc.length ? `<p class="muted">${lu('check')} Tus datos cuadran: sin saldos en negativo ni pagos duplicados.</p>`
       : `<p>La app revisa tus datos cada vez que cambian y no encontró problemas: ninguna cuenta de débito o cajita queda en negativo, no hay pagos programados duplicados ni movimientos ligados a cuentas eliminadas.</p>`}
-    <div class="actions"><button type="button" data-cerrar>Entendido</button></div>`);
+    ${pc.length ? `<h3 style="margin-top:18px">Concilia con tu banco</h3>
+      <p class="muted">Una vez por semana compara el saldo de la app con el de tu banco: así un cargo que se te pasó no se hace bola. Abre tu app del banco y escribe el saldo real.</p>
+      <div class="list">${pc.map(x => `<div class="row">${dos(esc(x.cuenta.name), $$(C.saldo(S, x.cuenta.id)), x.ultima ? `última vez el ${fCorta(x.ultima)}` : 'nunca conciliada')}<button type="button" class="small ghost" data-conc="${x.cuenta.id}" aria-label="Conciliar ${esc(x.cuenta.name)}">Conciliar</button></div>`).join('')}</div>`
+      : avisos.length ? '' : `<p class="muted" style="margin-top:10px">${lu('check')} Tus cuentas de banco están conciliadas esta semana.</p>`}
+    <div class="actions"><button type="button" class="${pc.length ? 'ghost' : ''}" data-cerrar>${pc.length ? 'Después' : 'Entendido'}</button></div>`);
+  d.querySelectorAll('[data-conc]').forEach(b => b.addEventListener('click', () => formConciliar(acc(b.dataset.conc))));
 }
 
 function render() {
   document.querySelectorAll('nav.tabs button').forEach(b => (b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
-  const avisos = C.chequeos(S);
+  const avisos = C.chequeos(S), pc = S.settings.listo ? C.porConciliar(S, HOY()) : [];
   const salud = $('#salud');
-  salud.innerHTML = S.accounts.length ? (avisos.length ? `${lu('alert')} ${avisos.length} aviso${avisos.length > 1 ? 's' : ''}` : `${lu('check')} Todo cuadra`) : '';
-  salud.className = 'pill ' + (avisos.length ? 'warn' : 'ok') + (S.accounts.length ? '' : ' hide');
+  // Avisos primero; si no hay y alguna cuenta lleva una semana sin conciliar, el botón lo recuerda.
+  salud.innerHTML = S.accounts.length ? (avisos.length ? `${lu('alert')} ${avisos.length} aviso${avisos.length > 1 ? 's' : ''}` : pc.length ? `${lu('equal')} Conciliar${pc.length > 1 ? ` (${pc.length})` : ''}` : `${lu('check')} Todo cuadra`) : '';
+  salud.className = 'pill ' + (avisos.length ? 'warn' : pc.length ? 'conc' : 'ok') + (S.accounts.length ? '' : ' hide');
   $('#fab').classList.toggle('hide', !S.settings.listo);
   const app = $('#app');
   if (!S.settings.listo && tab !== 'mas') { app.innerHTML = vArranque(); return enlazar(app); }
@@ -953,28 +981,28 @@ function formValor(a) {
 // ---------- meta de patrimonio ----------
 function metaPatHTML() {
   // 1) Fondo de emergencia: se calcula solo. 2) Meta a largo plazo: la fijas tú.
+  // En la tarjeta van pesos cerrados (los centavos estorban en metas de este tamaño); el detalle fino vive en la hoja de edición.
   const em = C.fondoEmergencia(S, HOY()), m = C.avancePatrimonio(S, HOY()), sug = C.camino(S, HOY()).sugerido;
-  const barra = (pct, txt) => `<span class="bar" role="progressbar" aria-label="${txt}" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></span>`;
+  const $r = v => $$(Math.round(v / 100) * 100);
+  const mesAnio = f => new Date(f + 'T12:00:00').toLocaleDateString('es-MX', { month: 'short', year: 'numeric' }).replace('.', '');
+  const bloque = (ico, titulo, pill, pct, actual, meta, pie, extra = '') => `<span class="mh"><span>${lu(ico)} <b>${titulo}</b>${pill}</span><span class="mpct">${pct}%</span></span>
+    <span class="bar" role="progressbar" aria-label="Avance: ${titulo}" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(pct, pct > 0 ? 2 : 0)}%"></i></span>
+    <span class="mnum"><span><b>${$r(actual)}</b> de ${$r(meta)}</span><span>${pie}</span></span>${extra}`;
+  const consejo = t => `<span class="msug">${lu('piggy-bank', 18)}<span>${t}</span></span>`;
   const pe = Math.round(em.avance * 100);
-  const emerg = em.meta ? `<div class="metap"><span class="dos">
-    <span class="l1"><span>${lu('flag')} Patrimonio de emergencia ${em.lograda ? '<span class="pill ok">cubierto</span>' : ''}</span><span class="amt">${$$(em.meta)}</span></span>
-    ${barra(pe, 'Avance del fondo de emergencia')}
-    <span class="l2"><span>${em.lograda ? `Tu patrimonio cubre ${em.meses.toFixed(1)} meses de tu gasto.` : `Te faltan <b>${$$(em.falta)}</b> · hoy cubres ${em.meses.toFixed(1)} meses`}</span><span>${pe}%</span></span>
-    <span class="l2"><span>6 meses de lo que necesitas al mes (${$$(em.mensual)}) + 10% de imprevistos</span></span>
-    ${sug?.para === 'emergencia' ? `<span class="l2 hito"><span>${lu('piggy-bank')} Ahorro sugerido: <b>${$$(sug.monto)}</b> por ${nomP()} · lo completas en ${fMesAnio(sug.periodos)}</span></span>` : ''}</span></div>` : '';
+  const emerg = em.meta ? `<div class="metap">${bloque('flag', 'Fondo de emergencia', em.lograda ? ' <span class="pill ok">cubierto</span>' : '', pe, Math.max(0, em.actual), em.meta,
+    em.lograda ? `${em.meses.toFixed(1)} meses cubiertos` : `faltan ${$r(em.falta)}`,
+    `<span class="mdet">Cubres ${em.meses.toFixed(1)} de 6.6 meses de tu gasto (${$r(em.mensual)} al mes, con 10% de imprevistos).</span>
+    ${sug?.para === 'emergencia' ? consejo(`Aparta <b>${$r(sug.monto)}</b> por ${nomP()} y lo completas en <b>${fMesAnio(sug.periodos)}</b>.`) : ''}`)}</div>` : '';
   if (!m) return `${emerg}<div class="actions" style="margin-top:12px"><button class="small ghost" data-a="metaPat">${lu('target')} Fijar meta a largo plazo</button></div>`;
   const pct = Math.round(m.avance * 100);
-  const ritmo = m.lograda ? '<span class="pill ok">lograda</span>' : m.vencida ? '<span class="pill bad">venció</span>' : m.fecha ? `<span class="pill ${m.alDia ? 'ok' : 'warn'}">${m.alDia ? 'vas al día' : 'vas atrás'}</span>` : '';
-  const det = m.lograda ? '¡Llegaste a tu meta! Fija la siguiente.'
-    : `Te faltan <b>${$$(m.falta)}</b>${m.fecha && !m.vencida ? ` · sube ${$$(m.porPeriodo)} por ${nomP()}` : ''}${m.fecha && !m.alDia && !m.vencida ? `. Hoy tocaría ir en ${$$(m.esperado)}.` : ''}`;
-  const anio = f => `${fCorta(f)} ${f.slice(0, 4)}`;
-  return `${emerg}<button class="fila metap" data-a="metaPat" aria-label="Editar meta a largo plazo"><span class="dos">
-    <span class="l1"><span>${lu('target')} ${esc(m.nombre || 'Patrimonio a largo plazo')} ${ritmo}</span><span class="amt">${$$(m.monto)}</span></span>
-    ${barra(pct, 'Avance a la meta')}
-    <span class="l2"><span>${det}</span><span>${pct}%</span></span>
-    ${(m.hitos ?? []).map(h => `<span class="l2 hito"><span>${lu(h.logrado ? 'check' : 'flag')} ${h.anios ? `A ${h.anios} años` : 'Meta'} · ${anio(h.fecha)}</span><span>${$$(h.monto)}</span></span>`).join('')}
-    <span class="l2"><span>empezaste en ${$$(m.base)} el ${anio(m.desde)}</span></span>
-  </span>${lu('chevron-right', 18)}</button>`;
+  const ritmo = m.lograda ? ' <span class="pill ok">lograda</span>' : m.vencida ? ' <span class="pill bad">venció</span>' : m.fecha ? ` <span class="pill ${m.alDia ? 'ok' : 'warn'}">${m.alDia ? 'vas al día' : 'vas atrás'}</span>` : '';
+  const hitos = (m.hitos ?? []).length ? `<span class="mhitos">${m.hitos.map(h => `<span class="${h.logrado ? 'ok' : ''}"><small>${h.anios ? `${h.anios} años` : 'Meta'} · ${mesAnio(h.fecha)}</small><b>${$r(h.monto)}</b></span>`).join('')}</span>` : '';
+  return `${emerg}<button class="metap metab" data-a="metaPat" aria-label="Editar meta a largo plazo: ${esc(m.nombre || 'Patrimonio a largo plazo')}">${bloque('target', esc(m.nombre || 'Patrimonio a largo plazo'), ritmo, pct, Math.max(0, m.actual), m.monto,
+    m.lograda ? '¡lograda!' : `faltan ${$r(m.falta)}`,
+    `${hitos}${m.lograda ? '' : m.vencida ? '<span class="mdet">La fecha ya pasó: toca para fijar una nueva.</span>'
+      : m.fecha ? consejo(`Tu patrimonio debe subir <b>${$r(m.porPeriodo)}</b> por ${nomP()}.${m.alDia ? '' : ` Hoy tocaría ir en ${$r(m.esperado)}.`}`) : ''}
+    <span class="meditar">Editar meta ${lu('chevron-right', 16)}</span>`)}</button>`;
 }
 function formMetaPat() {
   const m = S.settings.metaPatrimonio, pat = C.patrimonio(S);

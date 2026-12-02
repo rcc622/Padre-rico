@@ -123,12 +123,17 @@ dialog form>.actions:last-child{position:sticky;bottom:calc(-18px - env(safe-are
 /* Inicio */
 .pnav{display:flex;align-items:center;justify-content:space-between;margin:0 0 10px}
 .pnav b{font:700 17px/1.2 var(--serif);text-align:center;flex:1}
-.hero{background:var(--sage);border-color:var(--sage);color:#fff;padding:18px 18px 8px;box-shadow:0 2px 4px rgba(46,81,68,.12),0 10px 24px rgba(46,81,68,.18)}
+.hero{background:var(--sage);border-color:var(--sage);color:#fff;padding:18px 18px 6px;box-shadow:0 2px 4px rgba(46,81,68,.12),0 10px 24px rgba(46,81,68,.18)}
 .hero .muted{color:#DCE8E2}
 .hero .big{font-size:clamp(34px,11vw,44px);margin:2px 0 4px}
 .hero .neg{color:#FFD5CA}.hero .pos{color:#fff}
-.hero .row{border-top:1px solid rgba(255,255,255,.2);margin-top:14px}
-.hero .row b{font-size:18px}
+.calc{margin-top:14px;padding-top:10px;border-top:1px solid rgba(255,255,255,.22)}
+.calc>div{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:5px 0;font-size:15px;line-height:1.35;color:#DCE8E2}
+.calc dd{flex:none;color:#fff;font-weight:600;white-space:nowrap}
+.calc .tot{align-items:center;margin-top:8px;padding:12px 0 10px;border-top:1px solid rgba(255,255,255,.22);font-size:16px;font-weight:600;color:#fff}
+.calc .tot dt span{display:block;font-size:13px;font-weight:400;color:#DCE8E2}
+.calc .tot dd{font-size:24px;font-weight:700;letter-spacing:-.02em}
+.calc .tot.neg dd{color:#FFD5CA}
 .nudge{display:flex;align-items:center;gap:12px;background:var(--sage-l);border:1px solid #CFDDD5;border-radius:var(--r);padding:12px 12px 12px 14px;margin-bottom:12px}
 .nudge>.ico{color:var(--sage)}
 .nudge>span{flex:1;min-width:0;font-size:15px}
@@ -215,7 +220,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=26';
+import * as C from './core.js?v=27';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -498,8 +503,17 @@ function vInicio(avisos) {
   ${navP(q)}
   ${larga}
   <div class="card hero"><div class="muted">${esActual ? 'Disponible hoy' : 'Cierre'}</div><div class="big ${r.cierre < 0 ? 'neg' : ''}">${$$(r.cierre)}</div><div class="muted">débito + efectivo</div>
-    <div class="row"><span>Cierre proyectado<br><span class="muted">si pagas lo pendiente${porGastar ? ' y gastas tus topes' : ''}</span></span><b class="${proyeccion < 0 ? 'neg' : 'pos'}">${$$(proyeccion)}</b></div>
-    ${pagoTarjetas || porGastar ? `<p class="muted" style="margin-top:2px">Ya descuenta ${[pagoTarjetas ? `${$$(pagoTarjetas)} de tarjeta${tarjetasQ.length > 1 ? 's' : ''} por pagar` : '', porGastar ? `${$$(porGastar)} que te quedan de hormiga y salidas` : ''].filter(Boolean).join(' y ')}.</p>` : ''}</div>
+    ${(() => {
+      // La cuenta completa, renglón por renglón: de lo que tienes hoy a cómo cierras el periodo.
+      if (q.end < hoy) return '';
+      const fila = (txt, v, signo) => (v ? `<div><dt>${txt}</dt><dd>${signo}${$$(v)}</dd></div>` : '');
+      return `<dl class="calc">
+        ${fila('Por recibir', rFin.pendEntra, '+')}
+        ${fila('Pagos pendientes', rFin.pendSale, '−')}
+        ${fila(`Tarjeta${tarjetasQ.length > 1 ? 's' : ''} por pagar`, pagoTarjetas, '−')}
+        ${fila('Te queda de hormiga y salidas', porGastar, '−')}
+        <div class="tot ${proyeccion < 0 ? 'neg' : ''}"><dt>Cierre proyectado<span>al ${fCorta(q.end)}</span></dt><dd>${$$(proyeccion)}</dd></div></dl>`;
+    })()}</div>
   ${porLlegar.map(p => `<div class="card pago"><div class="row" style="border:0;padding-bottom:4px"><span><span class="pill ${p.fecha < hoy ? 'warn' : 'ok'}">${p.fecha < hoy ? `Tocaba el ${fCorta(p.fecha)}` : 'Hoy te pagan'}</span><br><b>${esc(p.prog.name)}</b></span><b class="mid pos">${$$(p.esperado)}</b></div>
     ${p.recibido ? `<div class="bar" role="progressbar" aria-label="Recibido de ${esc(p.prog.name)}" aria-valuenow="${Math.round(p.recibido / p.esperado * 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p.recibido / p.esperado * 100}%"></i></div>
     <p class="muted" style="margin-top:6px">Te han llegado <b>${$$(p.recibido)}</b> · faltan <b>${$$(p.monto)}</b></p>` : `<p class="muted">¿Ya te cayó? Si llega por partes o a distintas cuentas, registra cada parte conforme llegue.</p>`}

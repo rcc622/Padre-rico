@@ -153,6 +153,32 @@ export function patrimonio(S, hasta) {
   return S.accounts.reduce((s, a) => s + saldo(S, a.id, hasta), 0);
 }
 
+// Meta de patrimonio: `settings.metaPatrimonio = { monto, fecha?, desde, nombre? }`. Solo se guarda la meta;
+// el punto de partida es el patrimonio al día `desde` (calculado) y el avance sale de los saldos de hoy.
+export function avancePatrimonio(S, hoyF = hoy()) {
+  const m = S.settings?.metaPatrimonio;
+  if (!m || !(m.monto > 0)) return null;
+  const cfg = S.settings.periodo ?? PERIODO_DEF, ini = S.settings.inicio;
+  const desde = ini && (!m.desde || m.desde < ini) ? ini : (m.desde ?? hoyF);
+  const base = patrimonio(S, desde), actual = patrimonio(S, hoyF);
+  const tramo = m.monto - base, falta = Math.max(0, m.monto - actual);
+  const avance = falta === 0 ? 1 : tramo > 0 ? Math.min(1, Math.max(0, (actual - base) / tramo)) : 0;
+  const out = { nombre: m.nombre ?? '', monto: m.monto, fecha: m.fecha ?? null, desde, base, actual, falta, avance, lograda: falta === 0 };
+  if (m.fecha) {
+    // Periodos de pago que quedan (contando el actual) y cuánto debe subir el patrimonio en cada uno.
+    let n = 0;
+    for (let q = periodo(hoyF, cfg); q.start <= m.fecha && n < 2000; q = periodoSig(q, cfg)) n++;
+    out.vencida = m.fecha < hoyF && falta > 0;
+    out.periodos = n;
+    out.porPeriodo = n ? Math.ceil(falta / n) : falta;
+    // Ritmo: dónde deberías ir hoy si subieras parejo de `desde` a la fecha.
+    const total = Date.parse(m.fecha) - Date.parse(desde), paso = Date.parse(hoyF) - Date.parse(desde);
+    out.esperado = total > 0 ? Math.round(base + tramo * Math.min(1, Math.max(0, paso / total))) : m.monto;
+    out.alDia = actual >= out.esperado;
+  }
+  return out;
+}
+
 // ---------- validación ----------
 const REGLAS = {
   apertura: { from: 'opt', to: 'opt', uno: true },

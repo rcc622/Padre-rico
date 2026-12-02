@@ -155,6 +155,8 @@ button.row.fila{border-top:1px solid var(--line)}
 .l2 .pill{margin-left:2px;vertical-align:1px}
 .fila>.ico{color:#8A847B;margin-left:2px}
 .acts2{margin-top:2px}
+.metap{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.metap .bar{display:block;margin:8px 0 4px}
 .acts2>*{flex:1 1 auto}
 .actions>.quiet{padding:0 8px}
 .row.baja{flex-wrap:wrap;row-gap:0}
@@ -235,7 +237,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=28';
+import * as C from './core.js?v=29';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -929,12 +931,56 @@ function formValor(a) {
   });
 }
 
+// ---------- meta de patrimonio ----------
+function metaPatHTML() {
+  const m = C.avancePatrimonio(S, HOY());
+  if (!m) return `<div class="actions" style="margin-top:10px"><button class="small ghost" data-a="metaPat">${lu('target')} Fijar meta de patrimonio</button></div>`;
+  const pct = Math.round(m.avance * 100);
+  const ritmo = m.lograda ? '<span class="pill ok">lograda</span>' : m.vencida ? '<span class="pill bad">venció</span>' : m.fecha ? `<span class="pill ${m.alDia ? 'ok' : 'warn'}">${m.alDia ? 'vas al día' : 'vas atrás'}</span>` : '';
+  const det = m.lograda ? '¡Llegaste a tu meta! Fija la siguiente.'
+    : `Te faltan <b>${$$(m.falta)}</b>${m.fecha && !m.vencida ? ` · sube ${$$(m.porPeriodo)} por ${nomP()} (${m.periodos} ${m.periodos === 1 ? 'periodo' : 'periodos'})` : ''}${m.fecha && !m.alDia && !m.vencida ? `. Hoy tocaría ir en ${$$(m.esperado)}.` : ''}`;
+  return `<button class="fila metap" data-a="metaPat" aria-label="Editar meta de patrimonio"><span class="dos">
+    <span class="l1"><span>${lu('target')} ${esc(m.nombre || 'Meta de patrimonio')} ${ritmo}</span><span class="amt">${$$(m.monto)}</span></span>
+    <span class="bar" role="progressbar" aria-label="Avance a la meta" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></span>
+    <span class="l2"><span>${det}</span><span>${pct}%</span></span>
+    <span class="l2"><span>${m.fecha ? `para el ${fCorta(m.fecha)} ${m.fecha.slice(0, 4)} · ` : ''}empezaste en ${$$(m.base)} el ${fCorta(m.desde)}</span></span>
+  </span>${lu('chevron-right', 18)}</button>`;
+}
+function formMetaPat() {
+  const m = S.settings.metaPatrimonio, pat = C.patrimonio(S);
+  const d = abrir(`<form id="fmp" novalidate><h2 id="dlgTitle">Meta de patrimonio</h2>
+    <p class="muted">¿A cuánto quieres que llegue tu patrimonio (lo que tienes − lo que debes)? Hoy es <b>${$$(pat)}</b>. Pagar deudas y ahorrar lo suben por igual.</p>
+    <label for="mpm">Quiero llegar a ($)</label><input id="mpm" inputmode="decimal" placeholder="0.00" value="${m ? (m.monto / 100).toFixed(2) : ''}">
+    <label for="mpf">¿Para cuándo? (opcional)</label><input id="mpf" type="date" value="${m?.fecha ?? ''}">
+    <label for="mpn">¿Para qué es? (opcional)</label><input id="mpn" maxlength="60" placeholder="Salir de deudas y comprar un carro" value="${esc(m?.nombre ?? '')}">
+    ${m ? `<label class="chk" style="border:0"><input type="checkbox" id="mpr"><span>Volver a empezar la cuenta desde hoy (ahora se mide desde el ${fCorta(m.desde)})</span></label>` : ''}
+    <p class="err" id="err" role="alert"></p>
+    <div class="actions">${m ? '<button type="button" class="danger" id="mpq">Quitar</button>' : ''}<button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Guardar</button></div></form>`);
+  $('#mpq', d)?.addEventListener('click', () => {
+    if (!confirm('¿Quitar tu meta de patrimonio?')) return;
+    const { metaPatrimonio, ...st } = S.settings;
+    set({ ...S, settings: st }, 'Meta quitada'); d.close();
+  });
+  $('#fmp', d).addEventListener('submit', ev => {
+    ev.preventDefault();
+    intentar(() => {
+      const monto = C.toCents($('#mpm', d).value), fecha = $('#mpf', d).value || null, nombre = $('#mpn', d).value.trim();
+      if (!(monto > 0)) throw new Error('Escribe a cuánto quieres llegar.');
+      if (fecha && fecha <= HOY()) throw new Error('La fecha debe ser futura.');
+      const desde = m && !$('#mpr', d)?.checked ? m.desde : HOY();
+      set({ ...S, settings: { ...S.settings, metaPatrimonio: { monto, desde, ...(fecha ? { fecha } : {}), ...(nombre ? { nombre } : {}) } } }, 'Meta guardada');
+      d.close();
+    }, $('#err', d));
+  });
+  setTimeout(() => $('#mpm', d)?.focus(), 50);
+}
+
 // ---------- cuentas ----------
 function vCuentas() {
   const grupos = [['Disponible', C.LIQUIDAS], ['Ahorro e inversión', ['ahorro', 'inversion']], ['Te deben', ['porCobrar']], ['Tarjetas y deudas', C.PASIVOS]];
   const pat = C.patrimonio(S);
   const pendTodos = C.pendientes(S, '1900-01-01', C.addDays(HOY(), 400));
-  return `<div class="card"><div class="muted">Patrimonio</div><div class="big ${pat < 0 ? 'neg' : 'pos'}" style="margin:2px 0 4px">${$$(pat)}</div><div class="muted">todo lo que tienes − todo lo que debes</div></div>
+  return `<div class="card"><div class="muted">Patrimonio</div><div class="big ${pat < 0 ? 'neg' : 'pos'}" style="margin:2px 0 4px">${$$(pat)}</div><div class="muted">todo lo que tienes − todo lo que debes</div>${metaPatHTML()}</div>
   ${grupos.map(([n, tipos]) => {
     const cs = cuentasActivas(a => tipos.includes(a.type));
     if (!cs.length) return '';
@@ -1326,6 +1372,7 @@ const ACC = {
   nuevaCajita: ({ id }) => formCajita(null, id),
   invDepositar: ({ id }) => formMov(null, { kind: 'transfer', from: cuentasActivas(a => a.type === 'debito')[0]?.id, to: id, note: `Depósito a ${acc(id).name}` }),
   invComprar: ({ id, env }) => formComprar(acc(id), env),
+  metaPat: () => formMetaPat(),
   invPos: ({ id }) => verPosicion(S.envelopes.find(e => e.id === id)),
   invVender: ({ id }) => formVender(S.envelopes.find(e => e.id === id)),
   invValor: ({ id }) => formValor(acc(id)),

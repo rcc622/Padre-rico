@@ -737,3 +737,26 @@ test('presupuesto restante de hormiga y salidas: no cuenta doble lo programado',
   assert.equal(C.variableRestante(S, C.reporteQuincena(S, q), '2026-12-02').salida, 0);
   assert.equal(C.variableRestante(S, C.reporteQuincena(S, q), '2026-12-20').total, 0);
 });
+
+test('meta de patrimonio: avance, falta y ritmo salen de los saldos', () => {
+  let S = C.nuevoEstado();
+  assert.equal(C.avancePatrimonio(S, '2026-12-02'), null);
+  S = C.agregarCuenta(S, { name: 'Banco', type: 'debito' });
+  const b = S.accounts.at(-1).id;
+  S = C.agregar(S, { kind: 'ingreso', to: b, amount: 1000000, date: '2026-12-01', incomeType: 'salario' });
+  S = { ...S, settings: { ...S.settings, inicio: '2026-12-01', metaPatrimonio: { monto: 5000000, fecha: '2027-03-31', desde: '2026-12-01' } } };
+  S = C.agregar(S, { kind: 'ingreso', to: b, amount: 1000000, date: '2026-12-15', incomeType: 'salario' });
+  const a = C.avancePatrimonio(S, '2026-12-16');
+  assert.equal(a.base, 1000000); assert.equal(a.actual, 2000000); assert.equal(a.falta, 3000000);
+  assert.equal(a.avance, 0.25); assert.equal(a.lograda, false);
+  assert.equal(a.periodos, 8); // 15–29 dic … 30 mar–14 abr
+  assert.equal(a.porPeriodo, 375000);
+  assert.equal(a.alDia, true); // 15 de 120 días: tocaría ir en ~$15,000 y va en $20,000
+  // un gasto baja el avance; nunca se guardó nada más que la meta
+  S = C.agregar(S, { kind: 'gasto', from: b, amount: 1500000, date: '2026-12-16', cat: S.cats[0].id });
+  const c = C.avancePatrimonio(S, '2026-12-16');
+  assert.equal(c.actual, 500000); assert.equal(c.avance, 0); assert.equal(c.alDia, false);
+  // lograda
+  S = C.agregar(S, { kind: 'ingreso', to: b, amount: 4500000, date: '2026-12-17', incomeType: 'bono' });
+  assert.equal(C.avancePatrimonio(S, '2026-12-17').lograda, true);
+});

@@ -791,6 +791,11 @@ test('camino a Padre Rico: niveles en orden y ahorro sugerido', () => {
   let c = C.camino(S, '2026-12-10');
   assert.equal(c.nivel, 1); assert.equal(c.siguiente.nombre, 'Fondo de emergencia');
   assert.deepEqual(c.sugerido, { para: 'emergencia', monto: 500000, periodos: 10, deFlujo: true, pct: 50 }); // 5,000 de 10,000 por quincena
+  // El fondo es configurable: 3 meses sin colchón = 30,000 → faltan 10,000 → 2 quincenas.
+  const S3 = { ...S, settings: { ...S.settings, emergencia: { meses: 3, colchon: 0 } } };
+  assert.deepEqual((({ meta, falta, nMeses, colchon }) => [meta, falta, nMeses, colchon])(C.fondoEmergencia(S3, '2026-12-10')), [3000000, 1000000, 3, 0]);
+  assert.equal(C.camino(S3, '2026-12-10').sugerido.periodos, 2);
+  assert.match(C.camino(S3, '2026-12-10').niveles[1].que, /^3 meses de tu gasto cubiertos$/);
   // Con el fondo cubierto sube a nivel 2 y el sugerido pasa a la meta a largo plazo.
   S = C.agregar(S, { kind: 'ingreso', to: deb, amount: 5000000, date: '2026-12-01', incomeType: 'bono' });
   S = { ...S, settings: { ...S.settings, metaPatrimonio: { monto: 100000000, fecha: '2036-12-01', desde: '2026-12-01' } } };

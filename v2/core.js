@@ -919,12 +919,14 @@ export function planMensual(S, hoyF = hoy()) {
 
 // Fondo de emergencia: 6 meses de lo que necesitas al mes (fijos + hormiga y salidas + pagos de deudas) más 10%
 // para imprevistos. Se compara contra tu patrimonio; no se guarda nada.
+// Configurable en Más: `settings.emergencia = { meses, colchon }` (colchon en %). Sin configurar: 6 meses + 10%.
 export const MESES_EMERGENCIA = 6, COLCHON_EMERGENCIA = 0.10;
+export const cfgEmergencia = S => ({ meses: S.settings?.emergencia?.meses ?? MESES_EMERGENCIA, colchon: S.settings?.emergencia?.colchon ?? COLCHON_EMERGENCIA * 100 });
 export function fondoEmergencia(S, hoyF = hoy()) {
-  const { gasto } = planMensual(S, hoyF);
-  const meta = Math.round(gasto * MESES_EMERGENCIA * (1 + COLCHON_EMERGENCIA)), actual = patrimonio(S, hoyF);
+  const { gasto } = planMensual(S, hoyF), { meses: nMeses, colchon } = cfgEmergencia(S);
+  const meta = Math.round(gasto * nMeses * (1 + colchon / 100)), actual = patrimonio(S, hoyF);
   const falta = Math.max(0, meta - actual);
-  return { mensual: gasto, meta, actual, falta, lograda: meta > 0 && falta === 0,
+  return { mensual: gasto, meta, actual, falta, lograda: meta > 0 && falta === 0, nMeses, colchon,
     avance: meta > 0 ? Math.min(1, Math.max(0, actual / meta)) : 0, meses: gasto > 0 ? Math.max(0, actual) / gasto : 0 };
 }
 
@@ -962,14 +964,15 @@ export function puntaje(S, hoyF = hoy()) {
       : ref.meta === 0 ? `Tu meta es ${S.settings.savPct}%, pero aún no hay salario registrado para medirla.`
         : `${esAct ? 'Este periodo' : 'El periodo pasado'} apartaste ${$p(ref.apartado)} de ${$p(ref.meta)} (${S.settings.savPct}% de tu salario, bono y aguinaldo).${ref.cumplido ? ' Meta cumplida (+5).' : ' Completa la meta para +5.'}${savP < 20 ? ' Con 20% de meta la base llega a 10.' : ''}` });
 
-  // 4. Patrimonio de emergencia (0–15): 6 meses de tu gasto + 10% = 15
+  // 4. Fondo de emergencia (0–15): los meses de tu gasto que configuraste (6 + 10% si no) = 15
   const em = fondoEmergencia(S, hoyF), pat = em.actual;
+  const regla = `${em.nMeses} ${em.nMeses === 1 ? 'mes' : 'meses'}${em.colchon ? ` + ${em.colchon}%` : ''}`;
   const p4 = em.meta > 0 && pat > 0 ? Math.min(15, Math.round(pat / em.meta * 15)) : 0;
   parts.push({ k: 'patrimonio', label: 'Fondo de emergencia', pts: p4, max: 15,
     hint: !em.meta ? 'Programa tus gastos fijos en Más → Pagos programados para calcular tu fondo de emergencia.'
-      : pat <= 0 ? `Tu patrimonio es ${$p(pat)}: en cero o negativo no suma. Tu fondo de emergencia es ${$p(em.meta)} (6 meses de ${$p(em.mensual)} + 10%).`
+      : pat <= 0 ? `Tu patrimonio es ${$p(pat)}: en cero o negativo no suma. Tu fondo de emergencia es ${$p(em.meta)} (${regla} de ${$p(em.mensual)}).`
         : em.lograda ? `Tu patrimonio (${$p(pat)}) ya cubre tu fondo de emergencia de ${$p(em.meta)}: ${em.meses.toFixed(1)} meses de tu gasto.`
-          : `Tu patrimonio (${$p(pat)}) cubre ${em.meses.toFixed(1)} meses de tu gasto (${$p(em.mensual)} al mes). Tu fondo de emergencia es ${$p(em.meta)} (6 meses + 10%); te faltan ${$p(em.falta)}.` });
+          : `Tu patrimonio (${$p(pat)}) cubre ${em.meses.toFixed(1)} meses de tu gasto (${$p(em.mensual)} al mes). Tu fondo de emergencia es ${$p(em.meta)} (${regla}); te faltan ${$p(em.falta)}.` });
 
   // 5. Constancia (0–10): periodos seguidos apartando tu ahorro + periodos seguidos conciliando
   const racha = ok => { let n = 0, x = ok(q) ? q : periodoAnt(q, cfg); while (n < 5 && x.end >= inicio && ok(x)) { n++; x = periodoAnt(x, cfg); } return n; };
@@ -1007,7 +1010,7 @@ export function camino(S, hoyF = hoy()) {
   const pasivo = p.parts.find(x => x.k === 'pasivo').pts > 0;
   const niveles = [
     { nombre: 'Control', que: 'Gastas menos de lo que ganas', hecho: p.ingresoMensual > 0 && p.flujo > 0 },
-    { nombre: 'Fondo de emergencia', que: '6 meses de tu gasto + 10% cubiertos', hecho: em.lograda },
+    { nombre: 'Fondo de emergencia', que: `${em.nMeses} ${em.nMeses === 1 ? 'mes' : 'meses'} de tu gasto${em.colchon ? ` + ${em.colchon}%` : ''} cubiertos`, hecho: em.lograda },
     { nombre: 'Tu dinero trabaja', que: 'Meta a largo plazo fijada, vas al día y ya recibes ingresos pasivos', hecho: !!m && (m.lograda || (!!m.fecha && m.alDia && !m.vencida)) && pasivo },
     { nombre: 'Padre Rico', que: 'Alcanzaste tu patrimonio a largo plazo', hecho: !!m && m.lograda },
   ];

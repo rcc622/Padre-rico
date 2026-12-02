@@ -270,7 +270,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=36';
+import * as C from './core.js?v=37';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -1004,7 +1004,7 @@ function metaPatHTML() {
   return `${emerg}<button class="metap metab" data-a="metaPat" aria-label="Ver y editar meta a largo plazo: ${esc(m.nombre || 'Patrimonio a largo plazo')}">${bloque('target', esc(m.nombre || 'Patrimonio a largo plazo'), ritmo, pct, Math.max(0, m.actual), m.monto,
     m.lograda ? '¡lograda!' : `faltan ${$r(m.falta)}`,
     m.lograda || m.vencida || !m.fecha ? '' : `Sube <b>${$r(m.porPeriodo)}</b> por ${nomP()}`,
-    m.lograda ? 'Toca para fijar la siguiente.' : m.vencida ? 'La fecha ya pasó: toca para fijar una nueva.' : prox ? `${pagate(cam.largoPct)}${prox.anios ? `a ${prox.anios} años: ${$r(prox.monto)}` : `meta en ${mesAnio(prox.fecha)}`}` : '',
+    m.lograda ? 'Toca para fijar la siguiente.' : m.vencida ? 'La fecha ya pasó: toca para fijar una nueva.' : prox ? `${pagate(cam.largoPct)}meta para ${mesAnio(m.fecha)}` : '',
     lu('chevron-right', 16))}</button>`;
 }
 function formMetaPat() {
@@ -1157,6 +1157,15 @@ function vMas() {
     <label for="sp">Págate primero (% de salario, bono y aguinaldo)</label><input id="sp" type="number" min="0" max="80" value="${S.settings.savPct}">
     <label for="sa">Cuenta de ahorro para Págate primero</label><select id="sa"><option value="">—</option>${opcCuentas(S.settings.ahorroCuenta, a => ['ahorro', 'inversion'].includes(a.type))}</select>
     <div class="actions"><button data-a="guardarAjustes">Guardar</button></div></div>
+  <h2>Fondo de emergencia y meta</h2>
+  <div class="card">${(() => {
+    const ce = C.cfgEmergencia(S), em = C.fondoEmergencia(S, HOY()), m = C.avancePatrimonio(S, HOY());
+    return `<p class="muted">Tu <b>fondo de emergencia</b> se calcula solo: los meses que elijas de lo que necesitas al mes (${$r(em.mensual)}), más un extra para imprevistos. Hoy es <b>${$r(em.meta)}</b>.</p>
+    <div class="grid2"><div><label for="em">Meses de gasto</label><input id="em" type="number" inputmode="numeric" min="1" max="36" value="${ce.meses}"></div><div><label for="ec">Extra imprevistos (%)</label><input id="ec" type="number" inputmode="numeric" min="0" max="100" value="${ce.colchon}"></div></div>
+    <div class="actions"><button class="ghost" data-a="guardarEmergencia">Guardar fondo</button></div>
+    <div class="row" style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">${dos('Meta a largo plazo', m ? $r(m.monto) : '—', m ? `${esc(m.nombre || 'Retiro o herencia')}${m.fecha ? ` · para ${mesAnio(m.fecha)}` : ''}` : 'Retiro o herencia: aún sin fijar')}<button class="small ghost" data-a="metaPat">${m ? 'Editar' : 'Fijar'}</button></div>
+    <p class="muted" style="margin-top:8px">No hay que mover dinero a un lugar especial: los dos se miden con tu <b>patrimonio</b>. Todo lo que apartas en cajitas, ahorro o inversión, y cada deuda que pagas, cuenta. Primero se llena el fondo; al completarlo, lo que sigas sumando avanza tu meta.</p>`;
+  })()}</div>
   <h2>Categorías</h2>
   <details class="card"><summary>Tus categorías (${S.cats.length})</summary>
     <p class="muted">Toca una para cambiarle el nombre, el grupo o borrarla. También puedes crear una nueva desde el gasto, eligiendo "+ Nueva categoría…".</p>
@@ -1441,6 +1450,11 @@ const ACC = {
   invDepositar: ({ id }) => formMov(null, { kind: 'transfer', from: cuentasActivas(a => a.type === 'debito')[0]?.id, to: id, note: `Depósito a ${acc(id).name}` }),
   invComprar: ({ id, env }) => formComprar(acc(id), env),
   metaPat: () => formMetaPat(),
+  guardarEmergencia: () => {
+    const meses = Number($('#em').value), colchon = Number($('#ec').value);
+    if (!(Number.isInteger(meses) && meses >= 1 && meses <= 36) || !(Number.isInteger(colchon) && colchon >= 0 && colchon <= 100)) return toast('Meses: de 1 a 36. Extra: de 0 a 100%.');
+    set({ ...S, settings: { ...S.settings, emergencia: { meses, colchon } } }, 'Fondo de emergencia guardado');
+  },
   invPos: ({ id }) => verPosicion(S.envelopes.find(e => e.id === id)),
   invVender: ({ id }) => formVender(S.envelopes.find(e => e.id === id)),
   invValor: ({ id }) => formValor(acc(id)),

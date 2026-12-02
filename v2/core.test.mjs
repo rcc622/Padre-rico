@@ -796,6 +796,7 @@ test('camino a Padre Rico: niveles en orden y ahorro sugerido', () => {
   S = { ...S, settings: { ...S.settings, metaPatrimonio: { monto: 100000000, fecha: '2036-12-01', desde: '2026-12-01' } } };
   c = C.camino(S, '2026-12-10');
   assert.equal(c.nivel, 2); assert.equal(c.sugerido.para, 'largo');
+  assert.equal(c.largoPct, c.sugerido.pct); assert.ok(c.largoPct > 0);
   assert.equal(c.sugerido.monto, C.avancePatrimonio(S, '2026-12-10').porPeriodo);
   // Ingreso pasivo + ir al día = nivel 3; lograr la meta = nivel 4.
   S = C.agregar(S, { kind: 'ingreso', to: deb, amount: 10000, date: '2026-12-05', incomeType: 'pasivo' });

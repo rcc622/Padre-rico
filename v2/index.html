@@ -269,7 +269,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=33';
+import * as C from './core.js?v=34';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -983,7 +983,7 @@ function formValor(a) {
 function metaPatHTML() {
   // 1) Fondo de emergencia: se calcula solo. 2) Meta a largo plazo: la fijas tú.
   // En la tarjeta van pesos cerrados (los centavos estorban en metas de este tamaño); el detalle fino vive en la hoja de edición.
-  const em = C.fondoEmergencia(S, HOY()), m = C.avancePatrimonio(S, HOY()), sug = C.camino(S, HOY()).sugerido;
+  const em = C.fondoEmergencia(S, HOY()), m = C.avancePatrimonio(S, HOY()), cam = C.camino(S, HOY()), sug = cam.sugerido;
   const $r = v => $$(Math.round(v / 100) * 100);
   const mesAnio = f => new Date(f + 'T12:00:00').toLocaleDateString('es-MX', { month: 'short', year: 'numeric' }).replace('.', '');
   const bloque = (ico, titulo, pill, pct, actual, meta, pie, extra = '') => `<span class="mh"><span>${lu(ico)} <b>${titulo}</b>${pill}</span><span class="mpct">${pct}%</span></span>
@@ -1004,7 +1004,7 @@ function metaPatHTML() {
   return `${emerg}<button class="metap metab" data-a="metaPat" aria-label="Editar meta a largo plazo: ${esc(m.nombre || 'Patrimonio a largo plazo')}">${bloque('target', esc(m.nombre || 'Patrimonio a largo plazo'), ritmo, pct, Math.max(0, m.actual), m.monto,
     m.lograda ? '¡lograda!' : `faltan ${$r(m.falta)}`,
     `${hitos}${m.lograda ? '' : m.vencida ? '<span class="mdet">La fecha ya pasó: toca para fijar una nueva.</span>'
-      : m.fecha ? consejo(`Tu patrimonio debe subir <b>${$r(m.porPeriodo)}</b> por ${nomP()}.${m.alDia ? '' : ` Hoy tocaría ir en ${$r(m.esperado)}.`}${sug?.para === 'largo' ? pagate(sug) : ''}`) : ''}
+      : m.fecha ? consejo(`Tu patrimonio debe subir <b>${$r(m.porPeriodo)}</b> por ${nomP()}.${m.alDia ? '' : ` Hoy tocaría ir en ${$r(m.esperado)}.`}${pagate({ pct: cam.largoPct })}`) : ''}
     <span class="meditar">Editar meta ${lu('chevron-right', 16)}</span>`)}</button>`;
 }
 function formMetaPat() {

@@ -1024,7 +1024,9 @@ export function camino(S, hoyF = hoy()) {
   // A qué % de Págate primero equivale lo sugerido (sobre tu ingreso por periodo), para compararlo con el tuyo.
   const incPeriodo = p.ingresoMensual / porMes;
   if (sugerido) sugerido.pct = incPeriodo > 0 ? Math.round(sugerido.monto / incPeriodo * 100) : null;
-  return { nivel, niveles, sugerido, siguiente: niveles[nivel] ?? null };
+  // Lo mismo para la meta a largo plazo, aunque el sugerido todavía sea el fondo de emergencia.
+  const largoPct = m && !m.lograda && m.fecha && !m.vencida && incPeriodo > 0 ? Math.round(m.porPeriodo / incPeriodo * 100) : null;
+  return { nivel, niveles, sugerido, largoPct, siguiente: niveles[nivel] ?? null };
 }
 
 // ---------- sincronización: juntar cambios de dos dispositivos ----------

@@ -175,6 +175,11 @@ export function avancePatrimonio(S, hoyF = hoy()) {
     const total = Date.parse(m.fecha) - Date.parse(desde), paso = Date.parse(hoyF) - Date.parse(desde);
     out.esperado = total > 0 ? Math.round(base + tramo * Math.min(1, Math.max(0, paso / total))) : m.monto;
     out.alDia = actual >= out.esperado;
+    // Escalones a 3, 5 y 10 años (los que caben antes de la fecha) y la meta final: cuánto deberías llevar en cada uno.
+    const masAnios = (f, n) => { const x = `${+f.slice(0, 4) + n}${f.slice(4)}`; return x.endsWith('-02-29') ? x.slice(0, 8) + '28' : x; };
+    out.hitos = [3, 5, 10].map(n => ({ anios: n, fecha: masAnios(desde, n) })).filter(h => h.fecha < m.fecha && total > 0)
+      .map(h => ({ ...h, monto: Math.round(base + tramo * (Date.parse(h.fecha) - Date.parse(desde)) / total) }))
+      .concat({ anios: null, fecha: m.fecha, monto: m.monto }).map(h => ({ ...h, logrado: actual >= h.monto }));
   }
   return out;
 }
@@ -883,8 +888,9 @@ export function ahorroPeriodo(S, q, fin = q.end) {
   const meta = Math.round(ingreso * (S.settings.savPct ?? 0) / 100);
   return { ingreso, apartado, meta, cumplido: meta > 0 && apartado >= meta };
 }
-export function puntaje(S, hoyF = hoy()) {
-  const cfg = S.settings.periodo ?? PERIODO_DEF, q = periodo(hoyF, cfg), inicio = S.settings.inicio ?? hoyF;
+// Plan mensual: lo que entra y lo que necesitas al mes según lo programado y tus topes.
+export function planMensual(S, hoyF = hoy()) {
+  const cfg = S.settings.periodo ?? PERIODO_DEF, inicio = S.settings.inicio ?? hoyF;
   const grupoDe = id => byId(S.cats, id)?.grupo ?? 'esencial';
   // Plan mensual: promedio de los próximos 6 meses de lo programado (así entran bimestrales y pagos únicos).
   const hasta = addDays(hoyF, 182);
@@ -898,6 +904,23 @@ export function puntaje(S, hoyF = hoy()) {
   const topesMes = Math.round(((S.settings.topes?.hormiga ?? 0) + (S.settings.topes?.salida ?? 0)) * porMes);
   const variable = Math.max(topesMes, variableProg); // lo programado de hormiga y salidas ya vive dentro de tus topes
   const pagosDeuda = alMes(x => x.kind === 'transfer' && esPasivo(cuenta(S, x.to)));
+  return { inc, fijos, variable, pagosDeuda, gasto: fijos + variable + pagosDeuda };
+}
+
+// Fondo de emergencia: 6 meses de lo que necesitas al mes (fijos + hormiga y salidas + pagos de deudas) más 10%
+// para imprevistos. Se compara contra tu patrimonio; no se guarda nada.
+export const MESES_EMERGENCIA = 6, COLCHON_EMERGENCIA = 0.10;
+export function fondoEmergencia(S, hoyF = hoy()) {
+  const { gasto } = planMensual(S, hoyF);
+  const meta = Math.round(gasto * MESES_EMERGENCIA * (1 + COLCHON_EMERGENCIA)), actual = patrimonio(S, hoyF);
+  const falta = Math.max(0, meta - actual);
+  return { mensual: gasto, meta, actual, falta, lograda: meta > 0 && falta === 0,
+    avance: meta > 0 ? Math.min(1, Math.max(0, actual / meta)) : 0, meses: gasto > 0 ? Math.max(0, actual) / gasto : 0 };
+}
+
+export function puntaje(S, hoyF = hoy()) {
+  const cfg = S.settings.periodo ?? PERIODO_DEF, q = periodo(hoyF, cfg), inicio = S.settings.inicio ?? hoyF;
+  const { inc, fijos, variable, pagosDeuda } = planMensual(S, hoyF);
   const parts = [], d = inc || 1;
   const $p = v => fmt(Math.round(v / 100) * 100); // en los textos, pesos cerrados
   const pct = v => Math.round(v * 100);
@@ -929,11 +952,14 @@ export function puntaje(S, hoyF = hoy()) {
       : ref.meta === 0 ? `Tu meta es ${S.settings.savPct}%, pero aún no hay salario registrado para medirla.`
         : `${esAct ? 'Este periodo' : 'El periodo pasado'} apartaste ${$p(ref.apartado)} de ${$p(ref.meta)} (${S.settings.savPct}% de tu salario, bono y aguinaldo).${ref.cumplido ? ' Meta cumplida (+5).' : ' Completa la meta para +5.'}${savP < 20 ? ' Con 20% de meta la base llega a 10.' : ''}` });
 
-  // 4. Patrimonio neto (0–15): 6 meses de ingreso = 15
-  const pat = patrimonio(S, hoyF);
-  const p4 = inc && pat > 0 ? Math.min(15, Math.round(pat / d / 6 * 15)) : 0;
-  parts.push({ k: 'patrimonio', label: 'Patrimonio neto', pts: p4, max: 15,
-    hint: pat > 0 ? `Tu patrimonio (${$p(pat)}) equivale a ${(pat / d).toFixed(1)} meses de ingreso. Con 6 meses llegas a 15.` : `Tu patrimonio es ${$p(pat)}: en cero o negativo no suma. Sube lo que tienes o baja lo que debes.` });
+  // 4. Patrimonio de emergencia (0–15): 6 meses de tu gasto + 10% = 15
+  const em = fondoEmergencia(S, hoyF), pat = em.actual;
+  const p4 = em.meta > 0 && pat > 0 ? Math.min(15, Math.round(pat / em.meta * 15)) : 0;
+  parts.push({ k: 'patrimonio', label: 'Patrimonio de emergencia', pts: p4, max: 15,
+    hint: !em.meta ? 'Programa tus gastos fijos en Más → Pagos programados para calcular tu fondo de emergencia.'
+      : pat <= 0 ? `Tu patrimonio es ${$p(pat)}: en cero o negativo no suma. Tu fondo de emergencia es ${$p(em.meta)} (6 meses de ${$p(em.mensual)} + 10%).`
+        : em.lograda ? `Tu patrimonio (${$p(pat)}) ya cubre tu fondo de emergencia de ${$p(em.meta)}: ${em.meses.toFixed(1)} meses de tu gasto.`
+          : `Tu patrimonio (${$p(pat)}) cubre ${em.meses.toFixed(1)} meses de tu gasto (${$p(em.mensual)} al mes). Tu fondo de emergencia es ${$p(em.meta)} (6 meses + 10%); te faltan ${$p(em.falta)}.` });
 
   // 5. Constancia (0–10): periodos seguidos apartando tu ahorro + periodos seguidos conciliando
   const racha = ok => { let n = 0, x = ok(q) ? q : periodoAnt(q, cfg); while (n < 5 && x.end >= inicio && ok(x)) { n++; x = periodoAnt(x, cfg); } return n; };

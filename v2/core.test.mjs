@@ -578,7 +578,8 @@ test('puntaje Padre Rico: siete partes, 0–100, calculado y nunca guardado', ()
   let r = C.puntaje(S, '2026-12-10');
   assert.deepEqual([r.ingresoMensual, r.flujo, p('flujo')], [2000000, 1000000, 30]);
   assert.equal(p('deuda'), 18); // debe 12,000 = 5% del ingreso anual
-  assert.equal(p('patrimonio'), 14); // 108,000 = 5.4 meses de ingreso (6 meses = 15)
+  assert.equal(p('patrimonio'), 15); // 108,000 ≥ fondo de emergencia 66,000 (6 meses de 10,000 + 10%)
+  assert.deepEqual((({ mensual, meta, falta, lograda }) => [mensual, meta, falta, lograda])(C.fondoEmergencia(S, '2026-12-10')), [1000000, 6600000, 0, true]);
   assert.deepEqual([p('ahorro'), p('constancia'), p('pasivo'), p('metas')], [0, 0, 0, 0]);
   // Cobra, aparta su 10% y concilia: sube ahorro y constancia.
   S = C.registrarProgramado(S, S.schedules[0], '2026-11-30');
@@ -759,4 +760,10 @@ test('meta de patrimonio: avance, falta y ritmo salen de los saldos', () => {
   // lograda
   S = C.agregar(S, { kind: 'ingreso', to: b, amount: 4500000, date: '2026-12-17', incomeType: 'bono' });
   assert.equal(C.avancePatrimonio(S, '2026-12-17').lograda, true);
+  // largo plazo: escalones a 3, 5 y 10 años
+  S = { ...S, settings: { ...S.settings, metaPatrimonio: { monto: 105000000, fecha: '2036-12-01', desde: '2026-12-01' } } };
+  const h = C.avancePatrimonio(S, '2026-12-17').hitos;
+  assert.deepEqual(h.map(x => [x.anios, x.fecha]), [[3, '2029-12-01'], [5, '2031-12-01'], [null, '2036-12-01']]);
+  assert.ok(Math.abs(h[0].monto - 32200000) < 30000 && Math.abs(h[1].monto - 53000000) < 30000); // 30% y 50% del tramo desde 1,000,000
+  assert.equal(h[2].monto, 105000000);
 });

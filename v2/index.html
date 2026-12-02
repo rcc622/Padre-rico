@@ -157,6 +157,10 @@ button.row.fila{border-top:1px solid var(--line)}
 .acts2{margin-top:2px}
 .metap{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .metap .bar{display:block;margin:8px 0 4px}
+div.metap{display:flex}
+button.fila.metap{border-top:1px solid var(--line)}
+.l2.hito{color:var(--txt)}
+.l2.hito .ico{color:var(--sage)}
 .acts2>*{flex:1 1 auto}
 .actions>.quiet{padding:0 8px}
 .row.baja{flex-wrap:wrap;row-gap:0}
@@ -237,7 +241,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=29';
+import * as C from './core.js?v=30';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -933,31 +937,45 @@ function formValor(a) {
 
 // ---------- meta de patrimonio ----------
 function metaPatHTML() {
-  const m = C.avancePatrimonio(S, HOY());
-  if (!m) return `<div class="actions" style="margin-top:10px"><button class="small ghost" data-a="metaPat">${lu('target')} Fijar meta de patrimonio</button></div>`;
+  // 1) Fondo de emergencia: se calcula solo. 2) Meta a largo plazo: la fijas tú.
+  const em = C.fondoEmergencia(S, HOY()), m = C.avancePatrimonio(S, HOY());
+  const barra = (pct, txt) => `<span class="bar" role="progressbar" aria-label="${txt}" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></span>`;
+  const pe = Math.round(em.avance * 100);
+  const emerg = em.meta ? `<div class="metap"><span class="dos">
+    <span class="l1"><span>${lu('flag')} Patrimonio de emergencia ${em.lograda ? '<span class="pill ok">cubierto</span>' : ''}</span><span class="amt">${$$(em.meta)}</span></span>
+    ${barra(pe, 'Avance del fondo de emergencia')}
+    <span class="l2"><span>${em.lograda ? `Tu patrimonio cubre ${em.meses.toFixed(1)} meses de tu gasto.` : `Te faltan <b>${$$(em.falta)}</b> · hoy cubres ${em.meses.toFixed(1)} meses`}</span><span>${pe}%</span></span>
+    <span class="l2"><span>6 meses de lo que necesitas al mes (${$$(em.mensual)}) + 10% de imprevistos</span></span></span></div>` : '';
+  if (!m) return `${emerg}<div class="actions" style="margin-top:12px"><button class="small ghost" data-a="metaPat">${lu('target')} Fijar meta a largo plazo</button></div>`;
   const pct = Math.round(m.avance * 100);
   const ritmo = m.lograda ? '<span class="pill ok">lograda</span>' : m.vencida ? '<span class="pill bad">venció</span>' : m.fecha ? `<span class="pill ${m.alDia ? 'ok' : 'warn'}">${m.alDia ? 'vas al día' : 'vas atrás'}</span>` : '';
   const det = m.lograda ? '¡Llegaste a tu meta! Fija la siguiente.'
-    : `Te faltan <b>${$$(m.falta)}</b>${m.fecha && !m.vencida ? ` · sube ${$$(m.porPeriodo)} por ${nomP()} (${m.periodos} ${m.periodos === 1 ? 'periodo' : 'periodos'})` : ''}${m.fecha && !m.alDia && !m.vencida ? `. Hoy tocaría ir en ${$$(m.esperado)}.` : ''}`;
-  return `<button class="fila metap" data-a="metaPat" aria-label="Editar meta de patrimonio"><span class="dos">
-    <span class="l1"><span>${lu('target')} ${esc(m.nombre || 'Meta de patrimonio')} ${ritmo}</span><span class="amt">${$$(m.monto)}</span></span>
-    <span class="bar" role="progressbar" aria-label="Avance a la meta" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></span>
+    : `Te faltan <b>${$$(m.falta)}</b>${m.fecha && !m.vencida ? ` · sube ${$$(m.porPeriodo)} por ${nomP()}` : ''}${m.fecha && !m.alDia && !m.vencida ? `. Hoy tocaría ir en ${$$(m.esperado)}.` : ''}`;
+  const anio = f => `${fCorta(f)} ${f.slice(0, 4)}`;
+  return `${emerg}<button class="fila metap" data-a="metaPat" aria-label="Editar meta a largo plazo"><span class="dos">
+    <span class="l1"><span>${lu('target')} ${esc(m.nombre || 'Patrimonio a largo plazo')} ${ritmo}</span><span class="amt">${$$(m.monto)}</span></span>
+    ${barra(pct, 'Avance a la meta')}
     <span class="l2"><span>${det}</span><span>${pct}%</span></span>
-    <span class="l2"><span>${m.fecha ? `para el ${fCorta(m.fecha)} ${m.fecha.slice(0, 4)} · ` : ''}empezaste en ${$$(m.base)} el ${fCorta(m.desde)}</span></span>
+    ${(m.hitos ?? []).map(h => `<span class="l2 hito"><span>${lu(h.logrado ? 'check' : 'flag')} ${h.anios ? `A ${h.anios} años` : 'Meta'} · ${anio(h.fecha)}</span><span>${$$(h.monto)}</span></span>`).join('')}
+    <span class="l2"><span>empezaste en ${$$(m.base)} el ${anio(m.desde)}</span></span>
   </span>${lu('chevron-right', 18)}</button>`;
 }
 function formMetaPat() {
   const m = S.settings.metaPatrimonio, pat = C.patrimonio(S);
-  const d = abrir(`<form id="fmp" novalidate><h2 id="dlgTitle">Meta de patrimonio</h2>
-    <p class="muted">¿A cuánto quieres que llegue tu patrimonio (lo que tienes − lo que debes)? Hoy es <b>${$$(pat)}</b>. Pagar deudas y ahorrar lo suben por igual.</p>
+  const d = abrir(`<form id="fmp" novalidate><h2 id="dlgTitle">Meta a largo plazo</h2>
+    <p class="muted">Tu patrimonio para retiro o herencia: ¿a cuánto quieres que llegue (lo que tienes − lo que debes)? Hoy es <b>${$$(pat)}</b>. Pagar deudas, ahorrar e invertir lo suben por igual.</p>
     <label for="mpm">Quiero llegar a ($)</label><input id="mpm" inputmode="decimal" placeholder="0.00" value="${m ? (m.monto / 100).toFixed(2) : ''}">
-    <label for="mpf">¿Para cuándo? (opcional)</label><input id="mpf" type="date" value="${m?.fecha ?? ''}">
-    <label for="mpn">¿Para qué es? (opcional)</label><input id="mpn" maxlength="60" placeholder="Salir de deudas y comprar un carro" value="${esc(m?.nombre ?? '')}">
+    <label for="mpf">¿Para cuándo?</label>
+    <div class="seg" role="group" aria-label="Plazo">${[3, 5, 10].map(n => `<button type="button" data-anios="${n}">${n} años</button>`).join('')}</div>
+    <input id="mpf" type="date" value="${m?.fecha ?? `${+HOY().slice(0, 4) + 10}${HOY().slice(4)}`}">
+    <p class="muted" style="margin-top:6px">Verás escalones a 3, 5 y 10 años: cuánto deberías llevar en cada uno.</p>
+    <label for="mpn">¿Para qué es? (opcional)</label><input id="mpn" maxlength="60" placeholder="Retiro, herencia, libertad financiera" value="${esc(m?.nombre ?? '')}">
     ${m ? `<label class="chk" style="border:0"><input type="checkbox" id="mpr"><span>Volver a empezar la cuenta desde hoy (ahora se mide desde el ${fCorta(m.desde)})</span></label>` : ''}
     <p class="err" id="err" role="alert"></p>
     <div class="actions">${m ? '<button type="button" class="danger" id="mpq">Quitar</button>' : ''}<button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Guardar</button></div></form>`);
+  d.querySelectorAll('[data-anios]').forEach(b => b.addEventListener('click', () => { const de = m && !$('#mpr', d)?.checked ? m.desde : HOY(); $('#mpf', d).value = `${+de.slice(0, 4) + +b.dataset.anios}${de.slice(4)}`; }));
   $('#mpq', d)?.addEventListener('click', () => {
-    if (!confirm('¿Quitar tu meta de patrimonio?')) return;
+    if (!confirm('¿Quitar tu meta a largo plazo?')) return;
     const { metaPatrimonio, ...st } = S.settings;
     set({ ...S, settings: st }, 'Meta quitada'); d.close();
   });

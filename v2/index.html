@@ -171,16 +171,17 @@ button.metab:active{transform:none;opacity:.75}
 .mnum b{font-size:17px}
 .mnum>:last-child{color:var(--txt2);font-size:14px}
 .mdet{color:var(--txt2);font-size:14px;line-height:1.4;margin-top:6px}
-.metap .msug{display:flex;gap:10px;align-items:center;margin-top:10px;padding:10px 12px;border-radius:var(--r-s);background:var(--sage-l);font-size:14px;line-height:1.4}
-.msug .ico{color:var(--sage)}
-.mpag{color:var(--txt2)}.mpag b{color:var(--txt)}
-.metap .mhitos{margin-top:12px;border:1px solid var(--line);border-radius:var(--r-s);background:var(--bg);padding:2px 12px}
+.metap .msug{margin-top:10px;font-size:15px;line-height:1.35;color:var(--sage);font-weight:500}
+.msug b{font-weight:700}
+.metap .mdet{margin-top:2px}
+.mpct .ico{color:#8A847B;margin-left:2px;vertical-align:-.12em}
+.mhitos{margin-top:8px;border:1px solid var(--line);border-radius:var(--r-s);background:var(--bg);padding:2px 12px}
 .mhitos>span{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:7px 0;font-size:14px}
 .mhitos>span+span{border-top:1px solid var(--line)}
 .mhitos small{color:var(--txt2);font-size:14px}
 .mhitos b{white-space:nowrap}
 .mhitos .ok b{color:var(--sage)}
-.metap .meditar{display:flex;align-items:center;justify-content:flex-end;gap:2px;min-height:44px;margin-top:2px;color:var(--sage);font-size:14px;font-weight:600}
+button.metab{padding-bottom:4px}
 .l2.hito{color:var(--txt)}
 .niveles{list-style:none;margin:8px 0 0;padding:0}
 .niveles li{display:flex;gap:4px;align-items:flex-start;padding:8px 0;color:var(--txt2)}
@@ -269,7 +270,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=34';
+import * as C from './core.js?v=36';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -980,36 +981,38 @@ function formValor(a) {
 }
 
 // ---------- meta de patrimonio ----------
+const $r = v => $$(Math.round(v / 100) * 100); // pesos cerrados: en metas de este tamaño los centavos estorban
+const mesAnio = f => new Date(f + 'T12:00:00').toLocaleDateString('es-MX', { month: 'short', year: 'numeric' }).replace('.', '');
 function metaPatHTML() {
   // 1) Fondo de emergencia: se calcula solo. 2) Meta a largo plazo: la fijas tú.
-  // En la tarjeta van pesos cerrados (los centavos estorban en metas de este tamaño); el detalle fino vive en la hoja de edición.
+  // Tarjeta ligera: título y %, barra, "tienes X de Y" y UNA línea de qué hacer. El detalle (escalones, punto de partida) vive en la hoja.
   const em = C.fondoEmergencia(S, HOY()), m = C.avancePatrimonio(S, HOY()), cam = C.camino(S, HOY()), sug = cam.sugerido;
-  const $r = v => $$(Math.round(v / 100) * 100);
-  const mesAnio = f => new Date(f + 'T12:00:00').toLocaleDateString('es-MX', { month: 'short', year: 'numeric' }).replace('.', '');
-  const bloque = (ico, titulo, pill, pct, actual, meta, pie, extra = '') => `<span class="mh"><span>${lu(ico)} <b>${titulo}</b>${pill}</span><span class="mpct">${pct}%</span></span>
+  const pagate = pct => (pct ? `≈ ${pct}% de Págate primero (hoy ${S.settings.savPct ?? 0}%) · ` : '');
+  const bloque = (ico, titulo, pill, pct, actual, meta, pie, accion = '', nota = '', flecha = '') => `<span class="mh"><span>${lu(ico)} <b>${titulo}</b>${pill}</span><span class="mpct">${pct}%${flecha}</span></span>
     <span class="bar" role="progressbar" aria-label="Avance: ${titulo}" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(pct, pct > 0 ? 2 : 0)}%"></i></span>
-    <span class="mnum"><span><b>${$r(actual)}</b> de ${$r(meta)}</span><span>${pie}</span></span>${extra}`;
-  // Lo sugerido expresado como % de Págate primero, junto al que tienes hoy.
-  const pagate = g => (g.pct ? `<br><span class="mpag">Equivale a un Págate primero de <b>≈ ${g.pct}%</b> · hoy lo tienes en ${S.settings.savPct ?? 0}%.</span>` : '');
-  const consejo = t => `<span class="msug">${lu('piggy-bank', 18)}<span>${t}</span></span>`;
+    <span class="mnum"><span><b>${$r(actual)}</b> de ${$r(meta)}</span><span>${pie}</span></span>
+    ${accion ? `<span class="msug">${accion}</span>` : ''}${nota ? `<span class="mdet">${nota}</span>` : ''}`;
   const pe = Math.round(em.avance * 100);
   const emerg = em.meta ? `<div class="metap">${bloque('flag', 'Fondo de emergencia', em.lograda ? ' <span class="pill ok">cubierto</span>' : '', pe, Math.max(0, em.actual), em.meta,
     em.lograda ? `${em.meses.toFixed(1)} meses cubiertos` : `faltan ${$r(em.falta)}`,
-    `<span class="mdet">Cubres ${em.meses.toFixed(1)} de 6.6 meses de tu gasto (${$r(em.mensual)} al mes, con 10% de imprevistos).</span>
-    ${sug?.para === 'emergencia' ? consejo(`Aparta <b>${$r(sug.monto)}</b> por ${nomP()} y lo completas en <b>${fMesAnio(sug.periodos)}</b>.${pagate(sug)}`) : ''}`)}</div>` : '';
+    sug?.para === 'emergencia' ? `Aparta <b>${$r(sug.monto)}</b> por ${nomP()}` : '',
+    sug?.para === 'emergencia' ? `${pagate(sug.pct)}listo en ${fMesAnio(sug.periodos)}` : em.lograda ? '' : `Hoy cubres ${em.meses.toFixed(1)} meses de gasto.`)}</div>` : '';
   if (!m) return `${emerg}<div class="actions" style="margin-top:12px"><button class="small ghost" data-a="metaPat">${lu('target')} Fijar meta a largo plazo</button></div>`;
   const pct = Math.round(m.avance * 100);
   const ritmo = m.lograda ? ' <span class="pill ok">lograda</span>' : m.vencida ? ' <span class="pill bad">venció</span>' : m.fecha ? ` <span class="pill ${m.alDia ? 'ok' : 'warn'}">${m.alDia ? 'vas al día' : 'vas atrás'}</span>` : '';
-  const hitos = (m.hitos ?? []).length ? `<span class="mhitos">${m.hitos.map(h => `<span class="${h.logrado ? 'ok' : ''}"><small>${h.anios ? `${h.anios} años` : 'Meta'} · ${mesAnio(h.fecha)}</small><b>${$r(h.monto)}</b></span>`).join('')}</span>` : '';
-  return `${emerg}<button class="metap metab" data-a="metaPat" aria-label="Editar meta a largo plazo: ${esc(m.nombre || 'Patrimonio a largo plazo')}">${bloque('target', esc(m.nombre || 'Patrimonio a largo plazo'), ritmo, pct, Math.max(0, m.actual), m.monto,
+  const prox = (m.hitos ?? []).find(h => !h.logrado);
+  return `${emerg}<button class="metap metab" data-a="metaPat" aria-label="Ver y editar meta a largo plazo: ${esc(m.nombre || 'Patrimonio a largo plazo')}">${bloque('target', esc(m.nombre || 'Patrimonio a largo plazo'), ritmo, pct, Math.max(0, m.actual), m.monto,
     m.lograda ? '¡lograda!' : `faltan ${$r(m.falta)}`,
-    `${hitos}${m.lograda ? '' : m.vencida ? '<span class="mdet">La fecha ya pasó: toca para fijar una nueva.</span>'
-      : m.fecha ? consejo(`Tu patrimonio debe subir <b>${$r(m.porPeriodo)}</b> por ${nomP()}.${m.alDia ? '' : ` Hoy tocaría ir en ${$r(m.esperado)}.`}${pagate({ pct: cam.largoPct })}`) : ''}
-    <span class="meditar">Editar meta ${lu('chevron-right', 16)}</span>`)}</button>`;
+    m.lograda || m.vencida || !m.fecha ? '' : `Sube <b>${$r(m.porPeriodo)}</b> por ${nomP()}`,
+    m.lograda ? 'Toca para fijar la siguiente.' : m.vencida ? 'La fecha ya pasó: toca para fijar una nueva.' : prox ? `${pagate(cam.largoPct)}${prox.anios ? `a ${prox.anios} años: ${$r(prox.monto)}` : `meta en ${mesAnio(prox.fecha)}`}` : '',
+    lu('chevron-right', 16))}</button>`;
 }
 function formMetaPat() {
-  const m = S.settings.metaPatrimonio, pat = C.patrimonio(S);
-  const d = abrir(`<form id="fmp" novalidate><h2 id="dlgTitle">Meta a largo plazo</h2>
+  const m = S.settings.metaPatrimonio, pat = C.patrimonio(S), av = C.avancePatrimonio(S, HOY()), cam = C.camino(S, HOY());
+  const detalle = av?.hitos?.length ? `<h3 style="margin-top:14px">Tus escalones</h3>
+    <div class="mhitos">${av.hitos.map(h => `<span class="${h.logrado ? 'ok' : ''}"><small>${h.logrado ? lu('check') + ' ' : ''}${h.anios ? `A ${h.anios} años` : 'Meta'} · ${mesAnio(h.fecha)}</small><b>${$r(h.monto)}</b></span>`).join('')}</div>
+    <p class="muted" style="margin-top:8px">Empezaste en ${$r(av.base)} el ${fCorta(av.desde)} ${av.desde.slice(0, 4)}.${av.lograda || av.vencida ? '' : ` Para llegar, tu patrimonio debe subir ${$r(av.porPeriodo)} por ${nomP()}${cam.largoPct ? `: equivale a un Págate primero de ≈ ${cam.largoPct}% (hoy lo tienes en ${S.settings.savPct ?? 0}%)` : ''}.${av.alDia ? '' : ` Hoy tocaría ir en ${$r(av.esperado)}.`}`}</p><h3 style="margin-top:16px">Cambiar la meta</h3>` : '';
+  const d = abrir(`<form id="fmp" novalidate><h2 id="dlgTitle">Meta a largo plazo</h2>${detalle}
     <p class="muted">Tu patrimonio para retiro o herencia: ¿a cuánto quieres que llegue (lo que tienes − lo que debes)? Hoy es <b>${$$(pat)}</b>. Pagar deudas, ahorrar e invertir lo suben por igual.</p>
     <label for="mpm">Quiero llegar a ($)</label><input id="mpm" inputmode="decimal" placeholder="0.00" value="${m ? (m.monto / 100).toFixed(2) : ''}">
     <label for="mpf">¿Para cuándo?</label>

@@ -581,6 +581,20 @@ export function pagosTarjeta(S, hoyF = hoy()) {
   }
   return out.sort((x, y) => x.fecha.localeCompare(y.fecha));
 }
+// Presupuesto de hormiga y salidas que aún no gastas en el periodo de `r` (un reporteQuincena completo).
+// Tope − lo ya gastado − los gastos PROGRAMADOS de ese grupo que siguen pendientes (ya cuentan como pendiente:
+// restarlos aquí otra vez sería contarlos doble). Periodos pasados: nada.
+export function variableRestante(S, r, hoyF = hoy()) {
+  const out = { hormiga: 0, salida: 0, total: 0 };
+  if (r.q.end < hoyF) return out;
+  const grupoDe = id => byId(S.cats, id)?.grupo ?? 'esencial';
+  for (const g of ['hormiga', 'salida']) {
+    const prog = r.pendientes.filter(p => p.prog.kind === 'gasto' && grupoDe(p.prog.cat) === g).reduce((t, p) => t + p.monto, 0);
+    out[g] = Math.max(0, r.topes[g] - r.porGrupo[g] - prog);
+  }
+  out.total = out.hormiga + out.salida;
+  return out;
+}
 // Los que tocan en el periodo q. En el periodo actual también entran los vencidos sin pagar. Periodos pasados: ninguno.
 export function pagosTarjetaEn(S, q, hoyF = hoy()) {
   if (q.end < hoyF) return [];

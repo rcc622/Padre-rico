@@ -713,3 +713,27 @@ test('versión: index.html importa core.js con el mismo número que el cache de 
   assert.ok(vIdx && vSw, 'falta el número de versión');
   assert.equal(vIdx, vSw);
 });
+
+test('presupuesto restante de hormiga y salidas: no cuenta doble lo programado', () => {
+  let S = base();
+  const deb = id(S, 'Débito');
+  S = { ...S, settings: { ...S.settings, inicio: '2026-11-30', topes: { hormiga: 70000, salida: 100000 } } };
+  const q = C.periodo('2026-12-01'), hoyF = '2026-12-01';
+  const v = () => C.variableRestante(S, C.reporteQuincena(S, q), hoyF);
+  assert.deepEqual(v(), { hormiga: 70000, salida: 100000, total: 170000 });
+  // Gasto hormiga registrado: baja lo que queda.
+  S = C.agregar(S, { kind: 'gasto', cat: 'oxxo', from: deb, amount: 12500, date: '2026-12-01' });
+  assert.equal(v().hormiga, 57500);
+  // Gasto de salida PROGRAMADO y pendiente (2 martes en el periodo): ya es pendiente, no se resta dos veces.
+  S = C.agregarProgramado(S, { name: 'Comidas martes', kind: 'gasto', cat: 'salida', amount: 20000, freq: 'semanal', start: '2026-12-01', from: deb });
+  const r = C.reporteQuincena(S, q), n = r.pendientes.filter(p => p.prog.name === 'Comidas martes').length;
+  assert.equal(n, 2);
+  assert.equal(v().salida, 100000 - 40000);
+  // Al registrarlo, sigue igual: pasa de pendiente a gastado.
+  S = C.registrarProgramado(S, S.schedules[0], '2026-12-01');
+  assert.equal(v().salida, 60000);
+  // Pasarte del tope no da negativo; periodo pasado no reserva nada.
+  S = C.agregar(S, { kind: 'gasto', cat: 'salida', from: deb, amount: 200000, date: '2026-12-02' });
+  assert.equal(C.variableRestante(S, C.reporteQuincena(S, q), '2026-12-02').salida, 0);
+  assert.equal(C.variableRestante(S, C.reporteQuincena(S, q), '2026-12-20').total, 0);
+});

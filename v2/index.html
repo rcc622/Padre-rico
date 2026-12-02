@@ -173,6 +173,7 @@ button.metab:active{transform:none;opacity:.75}
 .mdet{color:var(--txt2);font-size:14px;line-height:1.4;margin-top:6px}
 .metap .msug{display:flex;gap:10px;align-items:center;margin-top:10px;padding:10px 12px;border-radius:var(--r-s);background:var(--sage-l);font-size:14px;line-height:1.4}
 .msug .ico{color:var(--sage)}
+.mpag{color:var(--txt2)}.mpag b{color:var(--txt)}
 .metap .mhitos{margin-top:12px;border:1px solid var(--line);border-radius:var(--r-s);background:var(--bg);padding:2px 12px}
 .mhitos>span{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:7px 0;font-size:14px}
 .mhitos>span+span{border-top:1px solid var(--line)}
@@ -268,7 +269,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=32';
+import * as C from './core.js?v=33';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -654,7 +655,7 @@ function verPuntaje() {
     <p class="muted">Se calcula solo con lo que tienes programado, tus movimientos y tus saldos de hoy.</p>
     <h3 style="margin-top:16px">Tu camino a Padre Rico · nivel ${cam.nivel} de 4</h3>
     <ol class="niveles">${cam.niveles.map((n, i) => `<li class="${n.hecho && i < cam.nivel ? 'ok' : i === cam.nivel ? 'act' : ''}"><span class="step">${n.hecho && i < cam.nivel ? lu('check', 14) : i + 1}</span><span><b>${n.nombre}</b>${i === cam.nivel ? ' <span class="pill warn">en curso</span>' : ''}<br><span class="muted">${n.que}</span></span></li>`).join('')}</ol>
-    ${sg ? `<div class="nudge" style="margin-top:10px">${lu('piggy-bank', 20)}<span><b>Ahorro sugerido: ${$$(sg.monto)} por ${nomP()}</b><br><span class="muted">${textoSugerido(sg)}</span></span></div>` : ''}
+    ${sg ? `<div class="nudge" style="margin-top:10px">${lu('piggy-bank', 20)}<span><b>Ahorro sugerido: ${$$(sg.monto)} por ${nomP()}</b><br><span class="muted">${textoSugerido(sg)}${sg.pct ? ` Equivale a un Págate primero de ≈ ${sg.pct}% (hoy lo tienes en ${S.settings.savPct ?? 0}%).` : ''}</span></span></div>` : ''}
     <h3 style="margin-top:18px">Cómo se arma tu puntaje</h3>
     ${p.parts.map(x => `<div class="pparte"><div class="row"><b>${x.label}</b><span class="amt">${x.pts} <span class="muted">de ${x.max}</span></span></div>
       <div class="bar" role="progressbar" aria-label="${x.label}" aria-valuenow="${x.pts}" aria-valuemin="0" aria-valuemax="${x.max}"><i style="width:${x.pts / x.max * 100}%"></i></div>
@@ -988,12 +989,14 @@ function metaPatHTML() {
   const bloque = (ico, titulo, pill, pct, actual, meta, pie, extra = '') => `<span class="mh"><span>${lu(ico)} <b>${titulo}</b>${pill}</span><span class="mpct">${pct}%</span></span>
     <span class="bar" role="progressbar" aria-label="Avance: ${titulo}" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(pct, pct > 0 ? 2 : 0)}%"></i></span>
     <span class="mnum"><span><b>${$r(actual)}</b> de ${$r(meta)}</span><span>${pie}</span></span>${extra}`;
+  // Lo sugerido expresado como % de Págate primero, junto al que tienes hoy.
+  const pagate = g => (g.pct ? `<br><span class="mpag">Equivale a un Págate primero de <b>≈ ${g.pct}%</b> · hoy lo tienes en ${S.settings.savPct ?? 0}%.</span>` : '');
   const consejo = t => `<span class="msug">${lu('piggy-bank', 18)}<span>${t}</span></span>`;
   const pe = Math.round(em.avance * 100);
   const emerg = em.meta ? `<div class="metap">${bloque('flag', 'Fondo de emergencia', em.lograda ? ' <span class="pill ok">cubierto</span>' : '', pe, Math.max(0, em.actual), em.meta,
     em.lograda ? `${em.meses.toFixed(1)} meses cubiertos` : `faltan ${$r(em.falta)}`,
     `<span class="mdet">Cubres ${em.meses.toFixed(1)} de 6.6 meses de tu gasto (${$r(em.mensual)} al mes, con 10% de imprevistos).</span>
-    ${sug?.para === 'emergencia' ? consejo(`Aparta <b>${$r(sug.monto)}</b> por ${nomP()} y lo completas en <b>${fMesAnio(sug.periodos)}</b>.`) : ''}`)}</div>` : '';
+    ${sug?.para === 'emergencia' ? consejo(`Aparta <b>${$r(sug.monto)}</b> por ${nomP()} y lo completas en <b>${fMesAnio(sug.periodos)}</b>.${pagate(sug)}`) : ''}`)}</div>` : '';
   if (!m) return `${emerg}<div class="actions" style="margin-top:12px"><button class="small ghost" data-a="metaPat">${lu('target')} Fijar meta a largo plazo</button></div>`;
   const pct = Math.round(m.avance * 100);
   const ritmo = m.lograda ? ' <span class="pill ok">lograda</span>' : m.vencida ? ' <span class="pill bad">venció</span>' : m.fecha ? ` <span class="pill ${m.alDia ? 'ok' : 'warn'}">${m.alDia ? 'vas al día' : 'vas atrás'}</span>` : '';
@@ -1001,7 +1004,7 @@ function metaPatHTML() {
   return `${emerg}<button class="metap metab" data-a="metaPat" aria-label="Editar meta a largo plazo: ${esc(m.nombre || 'Patrimonio a largo plazo')}">${bloque('target', esc(m.nombre || 'Patrimonio a largo plazo'), ritmo, pct, Math.max(0, m.actual), m.monto,
     m.lograda ? '¡lograda!' : `faltan ${$r(m.falta)}`,
     `${hitos}${m.lograda ? '' : m.vencida ? '<span class="mdet">La fecha ya pasó: toca para fijar una nueva.</span>'
-      : m.fecha ? consejo(`Tu patrimonio debe subir <b>${$r(m.porPeriodo)}</b> por ${nomP()}.${m.alDia ? '' : ` Hoy tocaría ir en ${$r(m.esperado)}.`}`) : ''}
+      : m.fecha ? consejo(`Tu patrimonio debe subir <b>${$r(m.porPeriodo)}</b> por ${nomP()}.${m.alDia ? '' : ` Hoy tocaría ir en ${$r(m.esperado)}.`}${sug?.para === 'largo' ? pagate(sug) : ''}`) : ''}
     <span class="meditar">Editar meta ${lu('chevron-right', 16)}</span>`)}</button>`;
 }
 function formMetaPat() {

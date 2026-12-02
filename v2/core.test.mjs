@@ -790,7 +790,7 @@ test('camino a Padre Rico: niveles en orden y ahorro sugerido', () => {
   // Nivel 1: sobran 10,000 al mes. Fondo = 66,000; tiene 20,000 → faltan 46,000; sugerido 5,000 por quincena → 10 quincenas.
   let c = C.camino(S, '2026-12-10');
   assert.equal(c.nivel, 1); assert.equal(c.siguiente.nombre, 'Fondo de emergencia');
-  assert.deepEqual(c.sugerido, { para: 'emergencia', monto: 500000, periodos: 10, deFlujo: true });
+  assert.deepEqual(c.sugerido, { para: 'emergencia', monto: 500000, periodos: 10, deFlujo: true, pct: 50 }); // 5,000 de 10,000 por quincena
   // Con el fondo cubierto sube a nivel 2 y el sugerido pasa a la meta a largo plazo.
   S = C.agregar(S, { kind: 'ingreso', to: deb, amount: 5000000, date: '2026-12-01', incomeType: 'bono' });
   S = { ...S, settings: { ...S.settings, metaPatrimonio: { monto: 100000000, fecha: '2036-12-01', desde: '2026-12-01' } } };

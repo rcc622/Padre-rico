@@ -1021,6 +1021,9 @@ export function camino(S, hoyF = hoy()) {
     const monto = alPeriodo(deFlujo ? p.flujo : p.ingresoMensual * (S.settings.savPct ?? 0) / 100);
     if (monto > 0) sugerido = { para: 'emergencia', monto, periodos: Math.ceil(em.falta / monto), deFlujo };
   } else if (m && !m.lograda && m.fecha && !m.vencida) sugerido = { para: 'largo', monto: m.porPeriodo, periodos: m.periodos, deFlujo: false };
+  // A qué % de Págate primero equivale lo sugerido (sobre tu ingreso por periodo), para compararlo con el tuyo.
+  const incPeriodo = p.ingresoMensual / porMes;
+  if (sugerido) sugerido.pct = incPeriodo > 0 ? Math.round(sugerido.monto / incPeriodo * 100) : null;
   return { nivel, niveles, sugerido, siguiente: niveles[nivel] ?? null };
 }
 

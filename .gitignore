@@ -1,0 +1,3 @@
+# Caché de Python que generan los scripts de los skills
+__pycache__/
+*.pyc

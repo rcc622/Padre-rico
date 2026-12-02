@@ -197,8 +197,25 @@ details[open] summary::after{transform:rotate(225deg);margin-top:4px}
 <dialog id="dlg" aria-labelledby="dlgTitle"></dialog>
 <div id="live" class="sr" aria-live="polite"></div>
 
+<script>
+// Va ANTES y APARTE de la app: aunque la app falle al arrancar, el celular sigue pudiendo recibir versiones nuevas.
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js', { scope: './' }).then(reg => {
+    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update().catch(() => {}));
+  }).catch(() => {});
+  // Llegó una versión nueva de la app: recargar sola (si hay un formulario abierto, al cerrarlo).
+  let yaHabia = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!yaHabia) { yaHabia = true; return; }
+    const d = document.getElementById('dlg');
+    if (d && d.open) d.addEventListener('close', () => location.reload(), { once: true }); else location.reload();
+  });
+}
+</script>
 <script type="module">
-import * as C from './core.js';
+// El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
+// (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
+import * as C from './core.js?v=24';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -1343,18 +1360,6 @@ const ACC = {
 
 render();
 sincronizar();
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js', { scope: './' }).then(reg => {
-    document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update().catch(() => {}));
-  }).catch(() => {});
-  // Llegó una versión nueva de la app: recargar sola (si hay un formulario abierto, al cerrarlo).
-  let yaHabia = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!yaHabia) { yaHabia = true; return; }
-    const d = $('#dlg');
-    if (d.open) d.addEventListener('close', () => location.reload(), { once: true }); else location.reload();
-  });
-}
 </script>
 </body>
 </html>

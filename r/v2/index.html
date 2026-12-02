@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Reparar Padre Rico</title>
+<style>
+  body{margin:0;background:#F5F2EC;color:#2C2925;font:17px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+  main{max-width:520px;margin:0 auto;padding:28px 18px}
+  h1{font:700 24px/1.2 Georgia,serif;color:#3A6354;margin:0 0 10px}
+  .card{background:#fff;border:1px solid #DDD8CE;border-radius:16px;padding:16px;margin:14px 0}
+  .ok{color:#3A6354;font-weight:600}.mal{color:#8E3B2C;font-weight:600}
+  ul{padding-left:20px;margin:8px 0}li{margin:4px 0}
+  a.btn,button{display:block;width:100%;box-sizing:border-box;text-align:center;font:600 17px system-ui;padding:16px;border-radius:12px;border:0;background:#3A6354;color:#fff;text-decoration:none;margin-top:14px;cursor:pointer}
+  a.btn[aria-disabled=true]{opacity:.5;pointer-events:none}
+  p{margin:8px 0}.muted{color:#57514B;font-size:15px}
+</style>
+</head>
+<body>
+<main>
+  <h1>Reparar Padre Rico</h1>
+  <p>Esta página quita la copia vieja de la app guardada en este celular y deja lista la versión nueva. <b>No borra tus datos.</b></p>
+  <div class="card" id="estado" aria-live="polite"><p>Reparando…</p></div>
+  <a class="btn" id="abrir" href="../../v2/" aria-disabled="true">Abrir Padre Rico</a>
+  <p class="muted">Si después de abrirla algo sigue igual, vuelve a esta página y repite.</p>
+</main>
+<script>
+// Vive fuera del alcance del service worker de /v2/ (y el de la app vieja ignora rutas con /v2/),
+// así que siempre llega directo de internet aunque la app esté atorada con una copia vieja.
+(async () => {
+  const out = [], el = document.getElementById('estado');
+  const linea = (ok, txt) => out.push(`<li class="${ok ? 'ok' : 'mal'}">${ok ? '✓' : '✗'} ${txt}</li>`);
+  let bien = true;
+  // 1) Tus datos: solo se leen para confirmarte que siguen aquí. No se tocan.
+  try {
+    const S = JSON.parse(localStorage.getItem('pr2_estado') || 'null');
+    if (S) linea(true, `Tus datos siguen en este celular: ${S.txs.length} movimientos y ${S.accounts.length} cuentas.`);
+    else linea(true, 'Este navegador no tiene datos de Padre Rico guardados (si usas la nube, bajan al entrar).');
+  } catch (e) { linea(false, 'No pude leer tus datos: ' + e.message); }
+  // 2) Quitar el service worker de la v2 (el que sirve la copia vieja).
+  try {
+    let n = 0;
+    if ('serviceWorker' in navigator) {
+      for (const r of await navigator.serviceWorker.getRegistrations()) {
+        if (new URL(r.scope).pathname.replace(/\/+$/, '').endsWith('/Padre-rico/v2') || /\/v2\/?$/.test(new URL(r.scope).pathname) && !new URL(r.scope).pathname.includes('/r/')) { await r.unregister(); n++; }
+      }
+    }
+    linea(true, n ? 'Quité el programa viejo que mantenía la copia atorada.' : 'No había programa viejo que quitar.');
+  } catch (e) { bien = false; linea(false, 'No pude quitar el programa viejo: ' + e.message); }
+  // 3) Borrar las copias guardadas de la app v2 (solo archivos de la app, no tus datos).
+  try {
+    let n = 0;
+    if (window.caches) for (const k of await caches.keys()) if (k.startsWith('pr2-')) { await caches.delete(k); n++; }
+    linea(true, n ? `Borré ${n} copia${n > 1 ? 's' : ''} vieja${n > 1 ? 's' : ''} de la app.` : 'No había copias viejas guardadas.');
+  } catch (e) { bien = false; linea(false, 'No pude borrar las copias viejas: ' + e.message); }
+  el.innerHTML = `<ul>${out.join('')}</ul><p>${bien ? '<b>Listo.</b> Toca el botón para abrir la app con la versión nueva.' : 'Algo falló. Recarga esta página para intentar de nuevo.'}</p>`;
+  const a = document.getElementById('abrir');
+  a.href = '../../v2/?r=' + Date.now(); // dirección nueva para que el navegador no use una página guardada
+  a.setAttribute('aria-disabled', 'false');
+})();
+</script>
+</body>
+</html>

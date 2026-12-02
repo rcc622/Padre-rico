@@ -704,3 +704,12 @@ test('Págate primero también aplica al aguinaldo, no a horas extra ni otros in
   const a = C.ahorroPeriodo(S, q);
   assert.deepEqual([a.ingreso, a.meta], [3225000, 322500]);
 });
+
+test('versión: index.html importa core.js con el mismo número que el cache de sw.js', async () => {
+  const fs = await import('node:fs');
+  const dir = new URL('.', import.meta.url);
+  const idx = fs.readFileSync(new URL('index.html', dir), 'utf8'), sw = fs.readFileSync(new URL('sw.js', dir), 'utf8');
+  const vIdx = idx.match(/from '\.\/core\.js\?v=(\d+)'/)?.[1], vSw = sw.match(/const C = 'pr2-v(\d+)'/)?.[1];
+  assert.ok(vIdx && vSw, 'falta el número de versión');
+  assert.equal(vIdx, vSw);
+});

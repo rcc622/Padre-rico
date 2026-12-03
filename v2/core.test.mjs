@@ -805,6 +805,33 @@ test('tras conciliar se puede seguir registrando ese mismo día', () => {
   assert.throws(() => C.borrar(S2, nuevo.id), /conciliada/);
 });
 
+test('compra a meses con tarjeta: para no generar intereses solo cuenta la cuota del corte', () => {
+  let S = base();
+  const deb = id(S, 'Débito'), visa = id(S, 'Visa'); // Visa: debe 7,827 al 30 nov; corte 30, pago 10
+  S = C.agregarProgramado(S, { name: 'Visa · Tele a 3 MSI', kind: 'transfer', from: deb, to: visa, amount: 100000, freq: 'mensual', days: [10], start: '2027-01-10', count: 3 });
+  const prog = S.schedules.at(-1).id;
+  S = C.agregar(S, { kind: 'gasto', from: visa, amount: 300000, cat: 'cafe', date: '2026-12-03', note: 'Tele', progId: prog });
+  S = C.agregar(S, { kind: 'gasto', from: visa, amount: 50000, cat: 'cafe', date: '2026-12-04', note: 'De contado' });
+  const e = C.estadoTDC(S, visa, '2026-12-05');
+  // Debes todo (7,827 + 3,000 + 500), pero al corte del 30 dic solo se factura 1 cuota de la tele.
+  assert.deepEqual([e.deudaHoy, e.msi, e.deudaCorte], [1132700, 200000, 932700]);
+  assert.equal(C.estadoTDC(S, visa, '2026-12-31').alCorte, 932700);
+  assert.equal(C.estadoTDC(S, visa, '2027-01-31').alCorte, 932700 + 100000); // 2a cuota (sin pagos)
+  assert.equal(C.msiDiferido(S, visa, '2027-02-28'), 0);
+  // El golpe: liquidar hoy = las 3 cuotas que faltan.
+  const cm = C.comprasMeses(S, visa, '2026-12-05');
+  assert.deepEqual([cm.total, cm.lista.length, cm.lista[0].quedan, cm.lista[0].proximo], [300000, 1, 3, '2027-01-10']);
+  const pagada = C.agregar(S, { kind: 'transfer', from: deb, to: visa, amount: 100000, date: '2026-12-06', schedRef: `${prog}@2027-01-10` });
+  assert.deepEqual([C.comprasMeses(pagada, visa, '2026-12-06').total, C.comprasMeses(pagada, visa, '2026-12-06').lista[0].quedan], [200000, 2]);
+  // Pago sugerido: el programado de enero (cuota) ya cubre su parte; no pide los 3,000 completos.
+  const sig = C.pagosTarjeta(S, '2026-12-05').find(p => p.estimado);
+  assert.equal(sig.monto, 50000); // el corte de nov (7,827) va aparte; del de dic solo el contado: la cuota ya está programada
+  // Sin ligar a un programado a meses, todo se cobra en el corte (como antes).
+  const B = base(), v2 = id(B, 'Visa');
+  const sinMsi = C.agregar(B, { kind: 'gasto', from: v2, amount: 300000, cat: 'cafe', date: '2026-12-03' });
+  assert.equal(C.estadoTDC(sinMsi, v2, '2026-12-05').msi, 0);
+});
+
 test('Págate primero real: % que de verdad apartaste, por periodo y en promedio', () => {
   let S = base();
   S = { ...S, settings: { ...S.settings, inicio: '2026-11-30', savPct: 10 } };

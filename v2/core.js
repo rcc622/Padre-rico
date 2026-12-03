@@ -592,10 +592,47 @@ export function corteAnterior(tdc, fecha) {
   if (d <= cd(m)) { m -= 1; if (m === 0) { m = 12; y -= 1; } }
   return ymd(y, m, cd(m));
 }
+const sigCorte = (tdc, c) => { const [y, m] = parts(c), [ny, nm] = m === 12 ? [y + 1, 1] : [y, m + 1]; return ymd(ny, nm, Math.min(tdc.corteDay, lastDay(ny, nm))); };
+// Compras a meses con tarjeta: un gasto de la tarjeta ligado (progId) a un programado con número de pagos (`count`)
+// que paga HACIA esa tarjeta. El banco solo cobra una cuota por corte: lo que aún no se factura al corte `c`
+// no se debe pagar para no generar intereses. Devuelve ese monto diferido.
+export function msiDiferido(S, tdcId, c) {
+  const tdc = cuenta(S, tdcId);
+  let total = 0;
+  for (const g of S.txs) {
+    if (g.kind !== 'gasto' || g.from !== tdcId || !g.progId || g.hist || g.date > c) continue;
+    const p = byId(S.schedules, g.progId);
+    if (!p || p.to !== tdcId || !(p.count > 1)) continue;
+    // Cortes desde la compra hasta c: cada uno factura una cuota.
+    let k = corteAnterior(tdc, addDays(g.date, 1)), n = 0;
+    if (k < g.date) k = sigCorte(tdc, k);
+    for (; k <= c && n < p.count; k = sigCorte(tdc, k)) n++;
+    total += Math.max(0, g.amount - Math.min(g.amount, n * p.amount));
+  }
+  return total;
+}
+// Compras a meses vivas de una tarjeta y lo que costaría liquidarlas hoy ("el golpe"): la suma de las cuotas
+// que faltan por pagar de cada una. Solo lectura.
+export function comprasMeses(S, tdcId, hoyF = hoy()) {
+  const pend = pendientes(S, '1900-01-01', addDays(hoyF, 3660));
+  const lista = [];
+  for (const g of S.txs) {
+    if (g.kind !== 'gasto' || g.from !== tdcId || !g.progId || g.hist) continue;
+    const p = byId(S.schedules, g.progId);
+    if (!p || p.to !== tdcId || !(p.count > 1)) continue;
+    const ps = pend.filter(x => x.prog.id === p.id);
+    if (!ps.length) continue;
+    // Las cuotas se redondean hacia arriba: lo que falta nunca pasa de la compra menos lo ya pagado.
+    const pagado = S.txs.filter(t => t.schedRef?.startsWith(p.id + '@')).reduce((t, x) => t + x.amount, 0);
+    const restante = Math.min(ps.reduce((t, x) => t + x.monto, 0), Math.max(0, g.amount - pagado));
+    lista.push({ prog: p, gasto: g, cuota: p.amount, total: g.amount, quedan: ps.length, restante, proximo: ps[0].fecha, desde: p.from });
+  }
+  return { lista, total: lista.reduce((t, x) => t + x.restante, 0) };
+}
 export function estadoTDC(S, tdcId, fecha) {
   const tdc = cuenta(S, tdcId);
   const corte = corteAnterior(tdc, fecha);
-  const alCorte = Math.max(0, -saldo(S, tdcId, corte));
+  const alCorte = Math.max(0, -saldo(S, tdcId, corte) - msiDiferido(S, tdcId, corte));
   const pagadoDesde = S.txs.filter(t => !t.hist && t.to === tdcId && t.date > corte && t.date <= fecha)
     .reduce((s, t) => s + t.amount, 0);
   const [y, m] = parts(corte);
@@ -604,10 +641,13 @@ export function estadoTDC(S, tdcId, fecha) {
   const [py, pm] = m === 12 ? [y + 1, 1] : [y, m + 1];
   const proxCorte = ymd(py, pm, Math.min(tdc.corteDay, lastDay(py, pm)));
   const [ly, lm] = pm === 12 ? [py + 1, 1] : [py, pm + 1];
+  // Lo que debes hoy y lo que de eso se factura al próximo corte (las compras a meses solo aportan su cuota).
+  const deudaHoy = Math.max(0, -saldo(S, tdcId, fecha)), msi = msiDiferido(S, tdcId, proxCorte);
   return {
     corte, limite, alCorte, pagadoDesde, proxCorte, proxLimite: ymd(ly, lm, Math.min(lim, lastDay(ly, lm))),
+    msi, deudaCorte: Math.max(0, deudaHoy - msi),
     // Lo que se va a cobrar en el próximo corte si no pagas antes.
-    proxCobro: Math.max(0, -saldo(S, tdcId, fecha)) - Math.max(0, alCorte - pagadoDesde),
+    proxCobro: Math.max(0, deudaHoy - msi - Math.max(0, alCorte - pagadoDesde)),
     paraNoIntereses: Math.max(0, alCorte - pagadoDesde),
     deudaHoy: Math.max(0, -saldo(S, tdcId, fecha)),
     uso: tdc.limit ? Math.max(0, -saldo(S, tdcId, fecha)) / tdc.limit : null,
@@ -625,7 +665,7 @@ export function pagosTarjeta(S, hoyF = hoy()) {
     const e = estadoTDC(S, a.id, hoyF);
     const programado = hasta => pendientes(S, desde, hasta).filter(p => p.prog.to === a.id && liq.has(p.prog.from)).reduce((t, p) => t + p.monto, 0);
     const actual = Math.max(0, e.paraNoIntereses - programado(e.limite));
-    const siguiente = Math.max(0, e.deudaHoy - programado(e.proxLimite) - actual);
+    const siguiente = Math.max(0, e.deudaCorte - programado(e.proxLimite) - actual);
     if (actual) out.push({ cuenta: a.id, nombre: a.name, monto: actual, fecha: e.limite, corte: e.corte, estimado: false });
     if (siguiente) out.push({ cuenta: a.id, nombre: a.name, monto: siguiente, fecha: e.proxLimite, corte: e.proxCorte, estimado: true });
   }

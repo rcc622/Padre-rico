@@ -288,7 +288,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=47';
+import * as C from './core.js?v=49';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -685,6 +685,18 @@ function movDeuda(a) {
   const deb = cuentasActivas(x => x.type === 'debito')[0]?.id;
   const ir = { gasto: () => formMov(null, { kind: 'gasto', from: a.id }), pagar: () => formMov(null, { kind: 'transfer', from: deb, to: a.id, note: `Pago ${a.name}` }), programar: () => ACC.nuevoPagoDeuda({ id: a.id }) };
   d.querySelectorAll('[data-m]').forEach(b => b.addEventListener('click', () => ir[b.dataset.m]()));
+}
+// "El golpe": cuánto tendrías que pagar hoy para terminar tus compras a meses de una tarjeta.
+function verMeses(a) {
+  const cm = C.comprasMeses(S, a.id, HOY());
+  const origen = cm.lista[0]?.desde, saldoO = origen ? C.saldo(S, origen) : null, nomO = origen ? acc(origen)?.name : '';
+  abrir(`<h2 id="dlgTitle">Liquidar meses de ${esc(a.name)}</h2>
+    <p class="muted">Lo que te falta pagar de cada compra a meses. Pagarlo hoy no te ahorra intereses (son sin intereses), pero libera tus próximos ${nomP() === 'quincena' ? 'pagos' : 'periodos'}.</p>
+    <div class="list">${cm.lista.map(x => `<div class="row">${dos(esc(x.prog.name.split(' · ').pop()), $$(x.restante), `quedan ${x.quedan} de ${$$(x.cuota)} · próximo ${fCorta(x.proximo)}`)}</div>`).join('')}</div>
+    <div class="row"><span><b>El golpe</b><br><span class="muted">para terminar todo hoy</span></span><b class="mid neg">${$$(cm.total)}</b></div>
+    ${saldoO != null ? `<div class="row"><span>${esc(nomO)} quedaría en</span><b class="${saldoO - cm.total < 0 ? 'neg' : ''}">${$$(saldoO - cm.total)}</b></div>` : ''}
+    <p class="muted" style="margin-top:8px">Si lo haces: registra el pago a la tarjeta con <b>+ Movimiento → Pago que ya hice</b> y borra el pago programado de esa compra en Plan, para que no te lo vuelva a pedir.</p>
+    <div class="actions"><button type="button" data-cerrar>Entendido</button></div>`);
 }
 function verAhorroReal() {
   const r = C.ahorroReal(S, HOY(), 12);
@@ -1129,6 +1141,11 @@ function vCuentas() {
         ${a.type !== 'inversion' && envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><button class="fila" data-a="cajita" data-id="${e.id}" aria-label="${esc(e.name)}: mover dinero o editar">${dos(`${lu('coins')} ${esc(e.name)}`, $$(C.saldoCajita(S, e.id)), e.meta ? `meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}` : '')}${lu('chevron-right', 18)}</button></div>`).join('') : ''}
         ${progs.length ? `<div class="row desg"><span class="muted">Desglose</span></div>` : ''}
         ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<div class="row"><button class="fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}">${dos(esc(g.name.split(' · ').pop()), $$(fin ? g.amount * n : g.amount), `${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}`)}</button><button class="small ghost" data-a="registrarProg" data-id="${g.id}" data-f="${ps[0].fecha}" aria-label="${cobro ? 'Registrar cobro de' : 'Registrar pago de'} ${esc(g.name)}">${cobro ? 'Cobrar' : 'Pagar'}</button></div>`; }).join('')}
+        ${(() => { // compras a meses: cuánto costaría liquidarlas hoy
+          if (a.type !== 'tdc') return '';
+          const cm = C.comprasMeses(S, a.id, HOY());
+          return cm.lista.length ? `<div class="row"><button class="fila" data-a="verMeses" data-id="${a.id}" aria-label="Ver cuánto cuesta liquidar tus compras a meses de ${esc(a.name)}">${dos(`${lu('calendar')} Liquidar meses hoy`, $$(cm.total), `${cm.lista.length} compra${cm.lista.length > 1 ? 's' : ''} a meses · lo que falta pagar`)}${lu('chevron-right', 18)}</button></div>` : '';
+        })()}
         ${(() => { // lo que debe la persona y aún no tiene fecha de cobro
           if (!cobro) return '';
           const resto = s - progs.reduce((t, { s: g, ps }) => t + (g.freq === 'unico' || g.count || g.end ? g.amount * ps.length : 0), 0);
@@ -1554,6 +1571,7 @@ const ACC = {
   pagarTarjeta: ({ id, m }) => formMov(null, { kind: 'transfer', amount: Number(m), from: cuentasActivas(a => a.type === 'debito')[0]?.id, to: id, note: `Pago ${acc(id).name}` }),
   nuevoProg: () => formProg(),
   movDeuda: ({ id }) => movDeuda(acc(id)),
+  verMeses: ({ id }) => verMeses(acc(id)),
   nuevoPagoDeuda: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', to: id, from: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*TDC$/i, '') + ' · ' }),
   nuevoCobro: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', from: id, to: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*me debe$/i, '') + ' · ' }),
   editarProg: ({ id }) => formProg(S.schedules.find(s => s.id === id)),

@@ -832,6 +832,25 @@ test('compra a meses con tarjeta: para no generar intereses solo cuenta la cuota
   assert.equal(C.estadoTDC(sinMsi, v2, '2026-12-05').msi, 0);
 });
 
+test('compras de tarjeta sin pago programado: aparecen y se programan en un toque', () => {
+  let S = base();
+  const deb = id(S, 'Débito'), visa = id(S, 'Visa'); // corte 30, pago 10
+  S = C.agregar(S, { kind: 'gasto', from: visa, amount: 26950, cat: 'cafe', date: '2026-12-03', note: 'Rompecabezas' });
+  const g = S.txs.at(-1).id;
+  let l = C.comprasSinProgramar(S, visa, '2026-12-05');
+  assert.deepEqual(l.map(x => [x.tx.note, x.corte, x.limite]), [['Rompecabezas', '2026-12-30', '2027-01-10']]);
+  S = C.programarPagoCompra(S, g, deb, '2026-12-05');
+  const p = S.schedules.at(-1);
+  assert.deepEqual([p.name, p.from, p.to, p.amount, p.start, p.freq, p.compraId], ['Visa · Rompecabezas', deb, visa, 26950, '2027-01-10', 'unico', g]);
+  assert.equal(C.comprasSinProgramar(S, visa, '2026-12-05').length, 0);
+  assert.throws(() => C.programarPagoCompra(S, g, deb, '2026-12-05'), /ya tiene/);
+  // Las compras a meses (progId) no salen; las de hace más de un estado de cuenta tampoco.
+  S = C.agregar(S, { kind: 'gasto', from: visa, amount: 300000, cat: 'cafe', date: '2026-12-04', note: 'MSI', progId: 'x' });
+  assert.equal(C.comprasSinProgramar(S, visa, '2026-12-05').length, 0);
+  const B = base(), v2 = id(B, 'Visa');
+  assert.equal(C.comprasSinProgramar(C.agregar(B, { kind: 'gasto', from: v2, amount: 100, cat: 'cafe', date: '2026-12-03' }), v2, '2027-03-05').length, 0);
+});
+
 test('Págate primero real: % que de verdad apartaste, por periodo y en promedio', () => {
   let S = base();
   S = { ...S, settings: { ...S.settings, inicio: '2026-11-30', savPct: 10 } };

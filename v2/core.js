@@ -629,6 +629,33 @@ export function comprasMeses(S, tdcId, hoyF = hoy()) {
   }
   return { lista, total: lista.reduce((t, x) => t + x.restante, 0) };
 }
+// Compras de la tarjeta (estado de cuenta actual y el anterior) que aún no tienen un pago programado.
+// Una compra queda cubierta si es a meses (progId) o si un programado hacia la tarjeta la nombra (compraId).
+// `limite` = cuándo se paga el estado de cuenta en el que cae la compra.
+export function comprasSinProgramar(S, tdcId, hoyF = hoy()) {
+  const tdc = cuenta(S, tdcId);
+  if (tdc?.type !== 'tdc') return [];
+  const desde = corteAnterior(tdc, corteAnterior(tdc, hoyF));
+  const cubiertas = new Set(S.schedules.filter(p => p.to === tdcId && p.compraId).map(p => p.compraId));
+  const lim = tdc.dueDay ?? 10;
+  return S.txs.filter(t => t.kind === 'gasto' && t.from === tdcId && !t.hist && !t.progId && t.date > desde && !cubiertas.has(t.id))
+    .map(t => {
+      let c = corteAnterior(tdc, addDays(t.date, 1));
+      if (c < t.date) c = sigCorte(tdc, c);
+      const [y, m] = parts(c), [ny, nm] = m === 12 ? [y + 1, 1] : [y, m + 1];
+      return { tx: t, corte: c, limite: ymd(ny, nm, Math.min(lim, lastDay(ny, nm))) };
+    })
+    .sort((a, b) => a.tx.date.localeCompare(b.tx.date));
+}
+// Programa el pago de una compra de tarjeta en un toque: pago único desde `from` el día límite de su estado de cuenta.
+export function programarPagoCompra(S, gastoId, from, hoyF = hoy()) {
+  const g = byId(S.txs, gastoId);
+  const x = g && comprasSinProgramar(S, g.from, hoyF).find(c => c.tx.id === gastoId);
+  if (!x) throw new Error('Esa compra ya tiene su pago programado.');
+  if (!cuenta(S, from)) throw new Error('Elige de qué cuenta sale el pago.');
+  const pref = cuenta(S, g.from).name.replace(/\s*TDC$/i, '');
+  return agregarProgramado(S, { name: `${pref} · ${g.note || 'Compra'}`, kind: 'transfer', freq: 'unico', from, to: g.from, amount: g.amount, start: x.limite < hoyF ? hoyF : x.limite, compraId: g.id });
+}
 export function estadoTDC(S, tdcId, fecha) {
   const tdc = cuenta(S, tdcId);
   const corte = corteAnterior(tdc, fecha);

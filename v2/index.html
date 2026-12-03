@@ -288,7 +288,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=49';
+import * as C from './core.js?v=50';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -1135,11 +1135,14 @@ function vCuentas() {
       const cobro = a.type === 'porCobrar';
       const progs = Object.values(pendTodos.filter(p => (cobro ? p.prog.from === a.id : C.esPasivo(a) && p.prog.to === a.id)).reduce((m, p) => ((m[p.prog.id] ??= { s: p.prog, ps: [] }).ps.push(p), m), {}));
       const rec = C.cerradoHasta(S, a.id);
+      let sinProg = [];
       return `<div class="card">
         <div class="row"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(C.ACC_TYPES[a.type])} · ${rec ? `conciliada al ${fCorta(rec)}` : 'sin conciliar'}</span></div><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
         ${a.type === 'inversion' ? filasInversion(a, envs) : ''}
         ${a.type !== 'inversion' && envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><button class="fila" data-a="cajita" data-id="${e.id}" aria-label="${esc(e.name)}: mover dinero o editar">${dos(`${lu('coins')} ${esc(e.name)}`, $$(C.saldoCajita(S, e.id)), e.meta ? `meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}` : '')}${lu('chevron-right', 18)}</button></div>`).join('') : ''}
-        ${progs.length ? `<div class="row desg"><span class="muted">Desglose</span></div>` : ''}
+        ${(() => { sinProg = C.comprasSinProgramar(S, a.id, HOY()); return ''; })()}
+        ${progs.length || sinProg.length ? `<div class="row desg"><span class="muted">Desglose</span></div>` : ''}
+        ${sinProg.map(x => `<div class="row">${dos(esc(x.tx.note || 'Compra'), $$(x.tx.amount), `compra ${fCorta(x.tx.date)} · <span class="pill warn">sin programar</span>`)}<button class="small ghost" data-a="programarCompra" data-id="${x.tx.id}" aria-label="Programar el pago de ${esc(x.tx.note || 'la compra')} para el ${fCorta(x.limite)}">Programar</button></div>`).join('')}
         ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<div class="row"><button class="fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}">${dos(esc(g.name.split(' · ').pop()), $$(fin ? g.amount * n : g.amount), `${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}`)}</button><button class="small ghost" data-a="registrarProg" data-id="${g.id}" data-f="${ps[0].fecha}" aria-label="${cobro ? 'Registrar cobro de' : 'Registrar pago de'} ${esc(g.name)}">${cobro ? 'Cobrar' : 'Pagar'}</button></div>`; }).join('')}
         ${(() => { // compras a meses: cuánto costaría liquidarlas hoy
           if (a.type !== 'tdc') return '';
@@ -1571,6 +1574,12 @@ const ACC = {
   pagarTarjeta: ({ id, m }) => formMov(null, { kind: 'transfer', amount: Number(m), from: cuentasActivas(a => a.type === 'debito')[0]?.id, to: id, note: `Pago ${acc(id).name}` }),
   nuevoProg: () => formProg(),
   movDeuda: ({ id }) => movDeuda(acc(id)),
+  programarCompra: ({ id }) => {
+    // Sale de la cuenta con la que ya pagas esa tarjeta (o tu primer débito).
+    const g = S.txs.find(t => t.id === id), usadas = S.schedules.filter(p => p.to === g?.from && p.from).map(p => p.from);
+    const from = usadas.sort((x, y) => usadas.filter(u => u === y).length - usadas.filter(u => u === x).length)[0] ?? cuentasActivas(a => a.type === 'debito')[0]?.id;
+    intentar(() => { const N = C.programarPagoCompra(S, id, from, HOY()), p = N.schedules.at(-1); set(N, `Pago programado: ${$$(p.amount)} el ${fCorta(p.start)} desde ${acc(from).name}`); });
+  },
   verMeses: ({ id }) => verMeses(acc(id)),
   nuevoPagoDeuda: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', to: id, from: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*TDC$/i, '') + ' · ' }),
   nuevoCobro: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', from: id, to: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*me debe$/i, '') + ' · ' }),

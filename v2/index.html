@@ -313,7 +313,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=52';
+import * as C from './core.js?v=53';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -696,6 +696,9 @@ function metaAhorro(q, r = C.reporteQuincena(S, q)) {
 }
 // Lo que falta apartar HOY: el % sobre lo que ya te cayó, menos lo ya apartado.
 // Puntaje Padre Rico: 70+ verde, 40+ azul, menos rojo (igual que la v1).
+// Lo que falta de un programado con fin: sus pagos pendientes; si es compra a meses, nunca más que lo que falta
+// de la compra (las cuotas se redondean hacia arriba y sumarían centavos de más).
+const totProg = (a, g, ps) => C.comprasMeses(S, a.id, HOY()).lista.find(x => x.prog.id === g.id)?.restante ?? g.amount * ps.length;
 // Cuenta con la que normalmente pagas esa tarjeta/deuda (la más usada en sus programados), o tu primer débito.
 function cuentaPago(id) {
   const usadas = S.schedules.filter(p => p.to === id && p.from).map(p => p.from).filter(f => acc(f));
@@ -869,9 +872,9 @@ function formMov(tx = null, pre = {}) {
       <p class="muted">Ejemplos: pagar la tarjeta (Nómina → Tarjeta), apartar ahorro (Nómina → Ahorro), recibir un préstamo (Préstamo → Nómina), prestarle a alguien (Nómina → Alguien me debe).</p>`;
     if (tipo === 'reembolso') h += sel('to', 'Te lo regresan a', s => opcCuentas(s), v.to) + sel('c', 'Categoría del gasto original', opcCats, v.cat, false);
     if (tipo === 'msi') h += `<label for="cu">Número de pagos</label><input id="cu" type="number" min="1" max="48" value="2" inputmode="numeric">`
-      + sel('fr', 'Cuenta de la deuda (tienda, financiera, "Tarjeta MSI"…)', s => opcCuentas(s, a => a.type === 'deuda'), v.from)
+      + sel('fr', 'Tarjeta o cuenta de la deuda', s => opcCuentas(s, a => a.type === 'deuda' || a.type === 'tdc'), v.from)
       + sel('pg', 'Pagas las cuotas desde', s => opcCuentas(s, a => a.type !== 'porCobrar' && a.type !== 'deuda'), '')
-      + `<p class="muted">¿Meses sin intereses con tarjeta? Crea una cuenta tipo Deuda "Tarjeta MSI" y elige pagar desde la tarjeta: así cada mes solo se carga la cuota.</p>`
+      + `<p class="muted">Pon arriba el <b>total</b> de la compra: la app lo divide entre los pagos. Con tarjeta de crédito, las cuotas se programan el día límite de cada estado de cuenta (primer pago y frecuencia no aplican).</p>`
       + sel('c', 'Categoría', opcCats, v.cat)
       + `<label for="pc">Primer pago</label><input id="pc" type="date" value="${C.addDays(HOY(), 15)}">
          <label for="fq">Frecuencia</label><select id="fq"><option value="mensual">Mensual</option><option value="quincenal">Quincenal (15 y 30)</option></select>`;
@@ -879,6 +882,12 @@ function formMov(tx = null, pre = {}) {
     $('#campos', d).innerHTML = h;
     const pintaCajitas = () => {
       if ($('#cj', d)) $('#cj', d).innerHTML = cajitas('ef', $('#fr', d)?.value, v.envFrom, 'De la cajita');
+      // Gasto nuevo con tarjeta de crédito: ¿de contado o a meses? Se captura el TOTAL y la app divide.
+      if (tipo === 'gasto' && !tx && acc($('#fr', d)?.value)?.type === 'tdc') {
+        $('#cj', d).insertAdjacentHTML('beforeend', `<label for="mz">¿Cómo la pagas?</label><select id="mz"><option value="1">De contado</option>${[3, 6, 9, 12, 18, 24].map(n => `<option value="${n}">${n} meses sin intereses</option>`).join('')}</select><p class="muted hide" id="mzv"></p>`);
+        const ver = () => { const n = Number($('#mz', d).value), m = cent($('#m', d).value || '0'); $('#mzv', d).classList.toggle('hide', n < 2); if (n > 1) $('#mzv', d).textContent = m > 0 ? `${n} pagos de ${$$(Math.ceil(m / n))} (pon arriba el total de la compra).` : 'Pon arriba el total de la compra: la app lo divide.'; };
+        $('#mz', d).addEventListener('change', ver); $('#m', d).addEventListener('input', ver);
+      }
       if ($('#cj2', d)) $('#cj2', d).innerHTML = cajitas('et', $('#to', d)?.value, v.envTo, 'A la cajita');
       // Compra o venta de una posición: número de acciones (opcional).
       if ($('#cj2', d) && [acc($('#fr', d)?.value), acc($('#to', d)?.value)].some(a => a?.type === 'inversion') && S.envelopes.some(e => [$('#fr', d)?.value, $('#to', d)?.value].includes(e.accountId)))
@@ -910,12 +919,21 @@ function formMov(tx = null, pre = {}) {
       const date = val('f');
       if (tipo === 'msi') {
         const cu = Number(val('cu'));
+        if (acc(val('fr'))?.type === 'tdc') {
+          set(C.compraTarjetaMeses(S, { tdc: val('fr'), total: amount, cuotas: cu, from: val('pg'), cat: val('c'), fecha: date, note: val('n') || cat(val('c'))?.name }), `Compra a ${cu} meses registrada`);
+          return d.close();
+        }
         set(C.compraMSI(S, { nombre: val('n') || cat(val('c'))?.name, total: amount, cuotas: cu, cuentaDeuda: val('fr'), cuentaPago: val('pg'), cat: val('c'), fechaCompra: date, primeraCuota: val('pc'), days: val('fq') === 'quincenal' ? [15, 30] : undefined }), `Compra a ${cu} pagos registrada`);
         return d.close();
       }
       const t = { kind: tipo, amount, date, note: val('n') };
       let B = S; // con "+ Nueva categoría…" la categoría se crea junto con el gasto
       if (tipo === 'gasto') { let catId; [B, catId] = catElegida(S, d, val('c')); Object.assign(t, { cat: catId, from: val('fr'), envFrom: val('ef') }); }
+      if (tipo === 'gasto' && !tx && Number(val('mz')) > 1) {
+        const n = Number(val('mz'));
+        set(C.compraTarjetaMeses(B, { tdc: t.from, total: amount, cuotas: n, from: cuentaPago(t.from), cat: t.cat, fecha: date, note: t.note, envFrom: t.envFrom }), `Compra a ${n} meses: ${n} pagos de ${$$(Math.ceil(amount / n))}`);
+        return d.close();
+      }
       if (tipo === 'ingreso') Object.assign(t, { incomeType: val('it'), to: val('to') });
       if (tipo === 'transfer') {
         Object.assign(t, { from: val('fr'), to: val('to'), envFrom: val('ef'), envTo: val('et') });
@@ -1208,7 +1226,7 @@ function vCuentas() {
         ${(() => { sinProg = C.comprasSinProgramar(S, a.id, HOY()); return ''; })()}
         ${progs.length || sinProg.length ? `<div class="row desg"><span class="muted">Desglose</span></div>` : ''}
         ${sinProg.map(x => `<div class="row">${dos(esc(x.tx.note || 'Compra'), $$(x.tx.amount), `compra ${fCorta(x.tx.date)} · <span class="pill warn">sin programar</span>`)}<button class="small ghost" data-a="programarCompra" data-id="${x.tx.id}" aria-label="Programar el pago de ${esc(x.tx.note || 'la compra')} para el ${fCorta(x.limite)}">Programar</button></div>`).join('')}
-        ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<div class="row"><button class="fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}">${dos(esc(g.name.split(' · ').pop()), $$(fin ? g.amount * n : g.amount), `${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}`)}</button><button class="small ghost" data-a="registrarProg" data-id="${g.id}" data-f="${ps[0].fecha}" aria-label="${cobro ? 'Registrar cobro de' : 'Registrar pago de'} ${esc(g.name)}">${cobro ? 'Cobrar' : 'Pagar'}</button></div>`; }).join('')}
+        ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<div class="row"><button class="fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}">${dos(esc(g.name.split(' · ').pop()), $$(fin ? totProg(a, g, ps) : g.amount), `${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}`)}</button><button class="small ghost" data-a="registrarProg" data-id="${g.id}" data-f="${ps[0].fecha}" aria-label="${cobro ? 'Registrar cobro de' : 'Registrar pago de'} ${esc(g.name)}">${cobro ? 'Cobrar' : 'Pagar'}</button></div>`; }).join('')}
         ${(() => { // compras a meses: cuánto costaría liquidarlas hoy
           if (a.type !== 'tdc') return '';
           const cm = C.comprasMeses(S, a.id, HOY());
@@ -1216,7 +1234,7 @@ function vCuentas() {
         })()}
         ${(() => { // lo que debe la persona y aún no tiene fecha de cobro
           if (!cobro) return '';
-          const resto = s - progs.reduce((t, { s: g, ps }) => t + (g.freq === 'unico' || g.count || g.end ? g.amount * ps.length : 0), 0);
+          const resto = s - progs.reduce((t, { s: g, ps }) => t + (g.freq === 'unico' || g.count || g.end ? totProg(a, g, ps) : 0), 0);
           return progs.length && resto > 0 ? `<div class="row"><span>Sin fecha de cobro</span><span class="amt">${$$(resto)}</span></div>` : '';
         })()}
         ${(() => { // Una acción principal por tarjeta; conciliar y editar quedan discretas.

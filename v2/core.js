@@ -645,6 +645,32 @@ export function comprasMeses(S, tdcId, hoyF = hoy()) {
   }
   return { lista, total: lista.reduce((t, x) => t + x.restante, 0) };
 }
+// En qué corte cae una compra hecha el día `fecha` y cuándo se paga ese estado de cuenta (día límite).
+function corteDeCompra(tdc, fecha) {
+  let c = corteAnterior(tdc, addDays(fecha, 1));
+  if (c < fecha) c = sigCorte(tdc, c);
+  const [y, m] = parts(c), [ny, nm] = m === 12 ? [y + 1, 1] : [y, m + 1], lim = tdc.dueDay ?? 10;
+  return { corte: c, limite: ymd(ny, nm, Math.min(lim, lastDay(ny, nm))) };
+}
+// Compra a meses con tarjeta capturando el TOTAL: el gasto completo entra a la tarjeta y se programan las
+// cuotas (total ÷ pagos, hacia arriba) desde `from`, cada mes el día límite, empezando con el estado de cuenta
+// de la compra. Atómico: si el gasto no pasa, no queda el programado.
+export function compraTarjetaMeses(S, { tdc: tdcId, total, cuotas, from, cat, fecha, note, envFrom }) {
+  const tdc = cuenta(S, tdcId);
+  if (tdc?.type !== 'tdc') throw new Error('Elige una tarjeta de crédito.');
+  if (!Number.isInteger(cuotas) || cuotas < 2 || cuotas > 48) throw new Error('Número de pagos inválido (2 a 48).');
+  if (!Number.isInteger(total) || total <= 0) throw new Error('Monto inválido.');
+  if (!isDate(fecha)) throw new Error('Fecha inválida.');
+  if (!cuenta(S, from) || from === tdcId) throw new Error('Elige de qué cuenta pagas las cuotas.');
+  const { limite } = corteDeCompra(tdc, fecha), nombre = note?.trim() || 'Compra';
+  const N = agregarProgramado(S, {
+    name: `${tdc.name.replace(/\s*TDC$/i, '')} · ${nombre}`, kind: 'transfer', from, to: tdcId, amount: Math.ceil(total / cuotas),
+    freq: 'mensual', days: [parts(limite)[2]], start: limite, count: cuotas,
+  });
+  const g = { kind: 'gasto', from: tdcId, amount: total, cat, date: fecha, note: nombre, progId: N.schedules.at(-1).id };
+  if (envFrom) g.envFrom = envFrom;
+  return agregar(N, g);
+}
 // Compras de la tarjeta (estado de cuenta actual y el anterior) que aún no tienen un pago programado.
 // Una compra queda cubierta si es a meses (progId) o si un programado hacia la tarjeta la nombra (compraId).
 // `limite` = cuándo se paga el estado de cuenta en el que cae la compra.
@@ -653,14 +679,8 @@ export function comprasSinProgramar(S, tdcId, hoyF = hoy()) {
   if (tdc?.type !== 'tdc') return [];
   const desde = corteAnterior(tdc, corteAnterior(tdc, hoyF));
   const cubiertas = new Set(S.schedules.filter(p => p.to === tdcId && p.compraId).map(p => p.compraId));
-  const lim = tdc.dueDay ?? 10;
   return S.txs.filter(t => t.kind === 'gasto' && t.from === tdcId && !t.hist && !t.progId && t.date > desde && !cubiertas.has(t.id))
-    .map(t => {
-      let c = corteAnterior(tdc, addDays(t.date, 1));
-      if (c < t.date) c = sigCorte(tdc, c);
-      const [y, m] = parts(c), [ny, nm] = m === 12 ? [y + 1, 1] : [y, m + 1];
-      return { tx: t, corte: c, limite: ymd(ny, nm, Math.min(lim, lastDay(ny, nm))) };
-    })
+    .map(t => ({ tx: t, ...corteDeCompra(tdc, t.date) }))
     .sort((a, b) => a.tx.date.localeCompare(b.tx.date));
 }
 // Programa el pago de una compra de tarjeta en un toque: pago único desde `from` el día límite de su estado de cuenta.

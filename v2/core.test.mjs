@@ -862,6 +862,24 @@ test('compras de tarjeta sin pago programado: aparecen y se programan en un toqu
   assert.equal(C.comprasSinProgramar(C.agregar(B, { kind: 'gasto', from: v2, amount: 100, cat: 'cafe', date: '2026-12-03' }), v2, '2027-03-05').length, 0);
 });
 
+test('compra a meses con tarjeta capturando el total: divide en cuotas desde el día límite', () => {
+  const B = base();
+  let S = B;
+  const deb = id(S, 'Débito'), visa = id(S, 'Visa'); // corte 30, pago 10
+  S = C.compraTarjetaMeses(S, { tdc: visa, total: 85900, cuotas: 3, from: deb, cat: 'cafe', fecha: '2026-12-02', note: 'Blocks' });
+  const p = S.schedules.at(-1), g = S.txs.at(-1);
+  assert.deepEqual([p.name, p.amount, p.count, p.start, p.days, p.from, p.to], ['Visa · Blocks', 28634, 3, '2027-01-10', [10], deb, visa]);
+  assert.deepEqual([g.kind, g.from, g.amount, g.date, g.progId], ['gasto', visa, 85900, '2026-12-02', p.id]);
+  // Entra como compra a meses: solo la cuota cuenta al corte y aparece en "liquidar meses".
+  assert.equal(C.msiDiferido(S, visa, '2026-12-30'), 85900 - 28634);
+  assert.equal(C.comprasMeses(S, visa, '2026-12-04').lista[0].restante, 85900);
+  // Compra después del corte: empieza con el estado de cuenta siguiente.
+  const S2 = C.compraTarjetaMeses(B, { tdc: visa, total: 60000, cuotas: 6, from: deb, cat: 'cafe', fecha: '2026-12-31' });
+  assert.deepEqual([S2.schedules.at(-1).start, S2.schedules.at(-1).amount], ['2027-02-10', 10000]);
+  assert.throws(() => C.compraTarjetaMeses(B, { tdc: visa, total: 100, cuotas: 1, from: deb, cat: 'cafe', fecha: '2026-12-02' }), /pagos/);
+  assert.throws(() => C.compraTarjetaMeses(B, { tdc: deb, total: 100, cuotas: 3, from: deb, cat: 'cafe', fecha: '2026-12-02' }), /tarjeta/);
+});
+
 test('Págate primero real: % que de verdad apartaste, por periodo y en promedio', () => {
   let S = base();
   S = { ...S, settings: { ...S.settings, inicio: '2026-11-30', savPct: 10 } };

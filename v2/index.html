@@ -150,6 +150,7 @@ button.row.fila{border-top:1px solid var(--line)}
 .row.desg+button.row.fila{border-top:0}
 .fila .end>.ico{color:#8A847B;margin-left:-4px}
 .row.desg{min-height:0;padding:10px 0 0;font-weight:600}
+.tipo-pago{margin:6px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .row.desg .desg-sub{font-weight:400;font-size:13px}
 .split{display:block;width:100%;min-height:0;background:none;color:var(--txt);border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0 10px;text-align:left;font:inherit}
 .split:hover{background:none}.split:active{transform:none;opacity:.7}
@@ -323,7 +324,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=58';
+import * as C from './core.js?v=59';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -489,6 +490,10 @@ const descProg = s => (s.freq === 'unico' ? fCorta(s.start) : s.freq === 'semana
 const cat = id => S.cats.find(c => c.id === id);
 const acc = id => C.cuenta(S, id);
 const cuentasActivas = (filtro = () => true) => S.accounts.filter(a => !a.archivada && filtro(a));
+// "Pagado con" de un gasto: cuentas agrupadas en débito, crédito y (al final, no recomendado) ahorro.
+const GRUPOS_PAGO = [['Débito y efectivo', ['debito', 'efectivo']], ['Crédito', ['tdc', 'deuda']], ['Ahorro e inversión (no se usan para pagar)', ['ahorro', 'inversion']]];
+const opcPago = sel => GRUPOS_PAGO.map(([g, ts]) => { const o = opcCuentas(sel, a => ts.includes(a.type)); return o ? `<optgroup label="${g}">${o}</optgroup>` : ''; }).join('');
+const esAhorro = a => a?.type === 'ahorro' || a?.type === 'inversion';
 const opcCuentas = (sel, filtro) => cuentasActivas(filtro).map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)} · ${esc(C.ACC_TYPES[a.type])}</option>`).join('');
 const opcCats = sel => Object.entries(C.GRUPOS).map(([g, gn]) => `<optgroup label="${gn}">${S.cats.filter(c => c.grupo === g).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('') + '<option value="__nueva">+ Nueva categoría…</option>';
 // Campos para crear una categoría sin salir del formulario (aparecen al elegir "+ Nueva categoría…").
@@ -898,7 +903,7 @@ function formMov(tx = null, pre = {}) {
     $('button[type=submit]', d).textContent = tx ? 'Guardar' : tipo === 'he' ? 'Agregar a la bitácora' : 'Registrar';
     if (tipo === 'he') { $('#campos', d).innerHTML = camposHoras(); return $('#hi', d).focus(); }
     let h = monto;
-    if (tipo === 'gasto') h += nota + sel('c', 'Categoría', opcCats, v.cat) + camposNuevaCat() + sel('fr', 'Pagado con', s => opcCuentas(s, a => a.type !== 'porCobrar'), v.from) + `<div id="cj"></div>`;
+    if (tipo === 'gasto') h += nota + sel('c', 'Categoría', opcCats, v.cat) + camposNuevaCat() + sel('fr', 'Pagado con', opcPago, v.from) + `<div id="cj"></div>`;
     if (tipo === 'ingreso') h += `<label for="it">Tipo de ingreso</label><select id="it">${Object.entries(C.INCOME_TYPES).map(([k, n]) => `<option value="${k}" ${k === v.incomeType ? 'selected' : ''}>${n}</option>`).join('')}</select>
       <p class="muted">¿Te regresaron dinero que prestaste, un préstamo o un reembolso? Usa "Mover / pagar" o "Reembolso": no es ingreso.</p>` + sel('to', 'Entra a', s => opcCuentas(s, noLiab), v.to);
     if (tipo === 'transfer') h += sel('fr', 'Sale de', s => opcCuentas(s), v.from) + `<div id="cj"></div>` + sel('to', 'Entra a', s => opcCuentas(s), v.to) + `<div id="cj2"></div>
@@ -915,10 +920,15 @@ function formMov(tx = null, pre = {}) {
     $('#campos', d).innerHTML = h;
     const pintaCajitas = () => {
       if ($('#cj', d)) $('#cj', d).innerHTML = cajitas('ef', $('#fr', d)?.value, v.envFrom, 'De la cajita');
+      if (tipo === 'gasto' && $('#cj', d)) {
+        const ap = acc($('#fr', d)?.value);
+        const txt = !ap ? '' : C.esPasivo(ap) ? `<span class="pill">Crédito</span> Se suma a lo que debes en ${esc(ap.name)}.` : esAhorro(ap) ? `<span class="pill warn">Ahorro</span> Vas a gastar de tu ahorro. Te lo voy a confirmar.` : `<span class="pill">Débito</span> Sale de tu saldo en ${esc(ap.name)}.`;
+        $('#cj', d).insertAdjacentHTML('afterbegin', txt ? `<p class="muted tipo-pago">${txt}</p>` : '');
+      }
       // Gasto nuevo con tarjeta de crédito: ¿de contado o a meses? Se captura el TOTAL y la app divide.
       if (tipo === 'gasto' && !tx && acc($('#fr', d)?.value)?.type === 'tdc') {
         $('#cj', d).insertAdjacentHTML('beforeend', `<label for="mz">¿Cómo la pagas?</label><select id="mz"><option value="1">De contado</option>${[3, 6, 9, 12, 18, 24].map(n => `<option value="${n}">${n} meses sin intereses</option>`).join('')}</select><p class="muted hide" id="mzv"></p>`);
-        const ver = () => { const n = Number($('#mz', d).value), m = cent($('#m', d).value || '0'); $('#mzv', d).classList.toggle('hide', n < 2); if (n > 1) $('#mzv', d).textContent = m > 0 ? `${n} pagos de ${$$(Math.ceil(m / n))} (pon arriba el total de la compra).` : 'Pon arriba el total de la compra: la app lo divide.'; };
+        const ver = () => { if (!$('#mz', d)) return; const n = Number($('#mz', d).value), m = cent($('#m', d).value || '0'); $('#mzv', d).classList.toggle('hide', n < 2); if (n > 1) $('#mzv', d).textContent = m > 0 ? `${n} pagos de ${$$(Math.ceil(m / n))} (pon arriba el total de la compra).` : 'Pon arriba el total de la compra: la app lo divide.'; };
         $('#mz', d).addEventListener('change', ver); $('#m', d).addEventListener('input', ver);
       }
       if ($('#cj2', d)) $('#cj2', d).innerHTML = cajitas('et', $('#to', d)?.value, v.envTo, 'A la cajita');
@@ -962,6 +972,7 @@ function formMov(tx = null, pre = {}) {
       const t = { kind: tipo, amount, date, note: val('n') };
       let B = S; // con "+ Nueva categoría…" la categoría se crea junto con el gasto
       if (tipo === 'gasto') { let catId; [B, catId] = catElegida(S, d, val('c')); Object.assign(t, { cat: catId, from: val('fr'), envFrom: val('ef') }); }
+      if (tipo === 'gasto' && esAhorro(acc(t.from)) && !(tx && tx.from === t.from) && !confirm(`¿Seguro que pagaste con ${acc(t.from).name}? Es una cuenta de ahorro: normalmente no se usa para pagar.`)) return;
       if (tipo === 'gasto' && !tx && Number(val('mz')) > 1) {
         const n = Number(val('mz'));
         set(C.compraTarjetaMeses(B, { tdc: t.from, total: amount, cuotas: n, from: cuentaPago(t.from), cat: t.cat, fecha: date, note: t.note, envFrom: t.envFrom }), `Compra a ${n} meses: ${n} pagos de ${$$(Math.ceil(amount / n))}`);

@@ -832,6 +832,11 @@ test('compra a meses con tarjeta: para no generar intereses solo cuenta la cuota
   assert.equal(C.msiDiferido(liq, visa, '2026-12-30'), 0);
   assert.equal(C.estadoTDC(liq, visa, '2026-12-31').alCorte, 832700); // 7,827 + 500 de contado; la tele ya quedó pagada
   assert.throws(() => C.liquidarMeses(liq, prog, '2026-12-07'), /ya no tiene/);
+  // Cuotas sueltas (la compra venía en el saldo inicial): cuentan como a meses por lo que falta pagar.
+  const sueltas = C.agregarProgramado(S, { name: 'Visa · Juegos', kind: 'transfer', from: deb, to: visa, amount: 13900, freq: 'mensual', days: [10], start: '2027-01-10', count: 3 });
+  const js = C.comprasMeses(sueltas, visa, '2026-12-05').lista.find(x => x.prog.name === 'Visa · Juegos');
+  assert.deepEqual([js.restante, js.quedan, js.gasto], [41700, 3, null]);
+  assert.equal(C.msiDiferido(sueltas, visa, '2026-12-30'), C.msiDiferido(S, visa, '2026-12-30')); // no cambia el cálculo de intereses
   // Antes de liquidar, el diferido histórico no cambia.
   assert.equal(C.msiDiferido(liq, visa, '2026-12-05'), C.msiDiferido(S, visa, '2026-12-05'));
   // Pago sugerido: el programado de enero (cuota) ya cubre su parte; no pide los 3,000 completos.

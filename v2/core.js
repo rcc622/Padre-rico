@@ -643,6 +643,14 @@ export function comprasMeses(S, tdcId, hoyF = hoy()) {
     const restante = Math.min(ps.reduce((t, x) => t + x.monto, 0), Math.max(0, g.amount - pagado));
     lista.push({ prog: p, gasto: g, cuota: p.amount, total: g.amount, quedan: ps.length, restante, proximo: ps[0].fecha, desde: p.from });
   }
+  // Cuotas a meses de compras que ya venían en el saldo inicial (programado con número de pagos hacia la
+  // tarjeta, sin gasto ligado): solo se conocen sus pagos pendientes, y eso es lo que falta.
+  for (const p of S.schedules) {
+    if (p.to !== tdcId || !(p.count > 1) || lista.some(x => x.prog.id === p.id) || S.txs.some(t => t.progId === p.id)) continue;
+    const ps = pend.filter(x => x.prog.id === p.id);
+    if (!ps.length) continue;
+    lista.push({ prog: p, gasto: null, cuota: p.amount, total: null, quedan: ps.length, restante: ps.reduce((t, x) => t + x.monto, 0), proximo: ps[0].fecha, desde: p.from });
+  }
   return { lista, total: lista.reduce((t, x) => t + x.restante, 0) };
 }
 // En qué corte cae una compra hecha el día `fecha` y cuándo se paga ese estado de cuenta (día límite).

@@ -150,6 +150,16 @@ button.row.fila{border-top:1px solid var(--line)}
 .row.desg+button.row.fila{border-top:0}
 .fila .end>.ico{color:#8A847B;margin-left:-4px}
 .row.desg{min-height:0;padding:10px 0 0;font-weight:600}
+.row.desg .desg-sub{font-weight:400;font-size:13px}
+.split{display:block;width:100%;min-height:0;background:none;color:var(--txt);border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0 10px;text-align:left;font:inherit}
+.split:hover{background:none}.split:active{transform:none;opacity:.7}
+.split-bar{display:block;margin:0 0 8px;background:#D9D3C7}.split-bar>i{background:var(--sky)}
+.split-leg{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--txt2)}
+.split-items{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:4px 16px}
+.split-items>span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.split-leg b{color:var(--txt);font-weight:600}
+.split-leg>svg,.split-leg>.ico{flex:none;color:var(--txt2)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#D9D3C7}.dot.msi{background:var(--sky)}
 /* Renglón de dos líneas: arriba nombre y monto, abajo el detalle. El texto usa todo el ancho y no se parte en cuatro. */
 .dos{display:block;flex:1;min-width:0;text-align:left}
 .l1,.l2{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
@@ -313,7 +323,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=57';
+import * as C from './core.js?v=58';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -696,6 +706,29 @@ function metaAhorro(q, r = C.reporteQuincena(S, q)) {
 }
 // Lo que falta apartar HOY: el % sobre lo que ya te cayó, menos lo ya apartado.
 // Puntaje Padre Rico: 70+ verde, 40+ azul, menos rojo (igual que la v1).
+// Renglón de un programado (pago o cobro) en la tarjeta de una cuenta.
+function filaProg(a, g, ps, cobro) { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<div class="row"><button class="fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}">${dos(esc(g.name.split(' · ').pop()), $$(fin ? totProg(a, g, ps) : g.amount), `${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}`)}</button><button class="small ghost" data-a="registrarProg" data-id="${g.id}" data-f="${ps[0].fecha}" aria-label="${cobro ? 'Registrar cobro de' : 'Registrar pago de'} ${esc(g.name)}">${cobro ? 'Cobrar' : 'Pagar'}</button></div>`; }
+// Debajo del saldo de una tarjeta: cuánto de lo que debes es a meses y cuánto de contado (barra + leyenda).
+function splitTDC(a, s) {
+  const cm = C.comprasMeses(S, a.id, HOY());
+  if (!cm.lista.length) return '';
+  const deuda = Math.max(0, -s), contado = Math.max(0, deuda - cm.total), pct = deuda ? Math.min(100, Math.round(cm.total * 100 / deuda)) : 100;
+  return `<button class="split" data-a="verMeses" data-id="${a.id}" aria-label="De lo que debes, ${$$(cm.total)} es a meses sin intereses y ${$$(contado)} de contado. Ver compras a meses">
+    <span class="bar split-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>
+    <span class="split-leg"><span class="split-items"><span><i class="dot msi" aria-hidden="true"></i>A meses <b>${$$(cm.total)}</b></span><span><i class="dot" aria-hidden="true"></i>De contado <b>${$$(contado)}</b></span></span>${lu('chevron-right', 18)}</span>
+  </button>`;
+}
+// Desglose de una tarjeta agrupado: de contado (por fecha de pago), a meses y otros pagos programados.
+function desgloseTDC(a, progs, sinProg) {
+  const msi = new Set(C.comprasMeses(S, a.id, HOY()).lista.map(x => x.prog.id));
+  const tit = (t, sub) => `<div class="row desg"><span class="muted">${t}</span>${sub ? `<span class="muted desg-sub">${sub}</span>` : ''}</div>`;
+  const porLim = sinProg.reduce((m, x) => ((m[x.limite] ??= []).push(x), m), {});
+  const meses = progs.filter(({ s: g }) => msi.has(g.id)), otros = progs.filter(({ s: g }) => !msi.has(g.id));
+  return Object.entries(porLim).map(([lim, xs]) => tit('De contado', `se paga ${fCorta(lim)}`)
+      + xs.map(x => `<div class="row">${dos(esc(x.tx.note || 'Compra'), $$(x.tx.amount), `compra ${fCorta(x.tx.date)}`)}</div>`).join('')).join('')
+    + (meses.length ? tit('A meses') + meses.map(({ s: g, ps }) => filaProg(a, g, ps, false)).join('') : '')
+    + (otros.length ? tit('Pagos programados') + otros.map(({ s: g, ps }) => filaProg(a, g, ps, false)).join('') : '');
+}
 // Lo que falta de un programado con fin: sus pagos pendientes; si es compra a meses, nunca más que lo que falta
 // de la compra (las cuotas se redondean hacia arriba y sumarían centavos de más).
 const totProg = (a, g, ps) => C.comprasMeses(S, a.id, HOY()).lista.find(x => x.prog.id === g.id)?.restante ?? g.amount * ps.length;
@@ -1221,19 +1254,13 @@ function vCuentas() {
       let sinProg = [];
       return `<div class="card">
         <div class="row"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(C.ACC_TYPES[a.type])} · ${rec ? `conciliada al ${fCorta(rec)}` : 'sin conciliar'}</span></div><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
-        ${(() => { // compras a meses: cuánto de lo que debes es a meses (y cuánto costaría liquidarlas hoy)
-          if (a.type !== 'tdc') return '';
-          const cm = C.comprasMeses(S, a.id, HOY());
-          if (!cm.lista.length) return '';
-          const contado = Math.max(0, -s - cm.total);
-          return `<div class="row"><button class="fila" data-a="verMeses" data-id="${a.id}" aria-label="Ver tus compras a meses de ${esc(a.name)} y cuánto cuesta liquidarlas hoy">${dos(`${lu('calendar')} A meses sin intereses`, $$(cm.total), `${cm.lista.length} compra${cm.lista.length > 1 ? 's' : ''}${contado ? ` · el resto (${$$(contado)}) es de contado` : ''}`)}${lu('chevron-right', 18)}</button></div>`;
-        })()}
+        ${a.type === 'tdc' ? splitTDC(a, s) : ''}
         ${a.type === 'inversion' ? filasInversion(a, envs) : ''}
         ${a.type !== 'inversion' && envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><button class="fila" data-a="cajita" data-id="${e.id}" aria-label="${esc(e.name)}: mover dinero o editar">${dos(`${lu('coins')} ${esc(e.name)}`, $$(C.saldoCajita(S, e.id)), e.meta ? `meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}` : '')}${lu('chevron-right', 18)}</button></div>`).join('') : ''}
         ${(() => { sinProg = C.comprasSinProgramar(S, a.id, HOY()); return ''; })()}
-        ${progs.length || sinProg.length ? `<div class="row desg"><span class="muted">Desglose</span></div>` : ''}
-        ${sinProg.map(x => `<div class="row">${dos(esc(x.tx.note || 'Compra'), $$(x.tx.amount), `compra ${fCorta(x.tx.date)} · entra al corte del ${fCorta(x.corte)} · se paga ${fCorta(x.limite)}`)}</div>`).join('')}
-        ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<div class="row"><button class="fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}">${dos(esc(g.name.split(' · ').pop()), $$(fin ? totProg(a, g, ps) : g.amount), `${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}`)}</button><button class="small ghost" data-a="registrarProg" data-id="${g.id}" data-f="${ps[0].fecha}" aria-label="${cobro ? 'Registrar cobro de' : 'Registrar pago de'} ${esc(g.name)}">${cobro ? 'Cobrar' : 'Pagar'}</button></div>`; }).join('')}
+        ${a.type === 'tdc' ? desgloseTDC(a, progs, sinProg) : `
+        ${progs.length ? `<div class="row desg"><span class="muted">Desglose</span></div>` : ''}
+        ${progs.map(({ s: g, ps }) => filaProg(a, g, ps, cobro)).join('')}`}
         ${(() => { // lo que debe la persona y aún no tiene fecha de cobro
           if (!cobro) return '';
           const resto = s - progs.reduce((t, { s: g, ps }) => t + (g.freq === 'unico' || g.count || g.end ? totProg(a, g, ps) : 0), 0);

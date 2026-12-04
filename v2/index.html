@@ -324,7 +324,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=60';
+import * as C from './core.js?v=61';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -877,7 +877,25 @@ function filaTx(t) {
 }
 
 // Formulario único para registrar o editar.
-const TIPOS = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['transfer', 'Mover / pagar'], ['msi', 'Compra a meses'], ['reembolso', 'Reembolso'], ['he', 'Horas extra']];
+const TIPOS = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['cobro', 'Cobranza'], ['transfer', 'Mover / pagar'], ['msi', 'Compra a meses'], ['reembolso', 'Reembolso'], ['he', 'Horas extra']];
+// Cobranza: dinero que alguien te debe. "Me pagó" = de su cuenta "me debe" a la tuya; "Le presté" = al revés.
+// Si la persona tiene un cobro programado pendiente, el pago lo cierra (schedRef) para que no siga en Pendiente.
+const mias = a => !C.esPasivo(a) && a.type !== 'porCobrar';
+function camposCobro(v) {
+  const gente = cuentasActivas(a => a.type === 'porCobrar');
+  return `<label for="cq">¿Qué pasó?</label><select id="cq"><option value="pago">Me pagó (entra dinero)</option><option value="presto">Le presté o pagué algo por esa persona</option></select>
+    <label for="cp">Persona</label><select id="cp">${gente.map(a => `<option value="${a.id}" ${a.id === v.from ? 'selected' : ''}>${esc(a.name)} · debe ${$$(C.saldo(S, a.id))}</option>`).join('')}<option value="__nueva">+ Persona nueva…</option></select>
+    <div id="cpn" class="${gente.length ? 'hide' : ''}"><label for="cpnn">Nombre</label><input id="cpnn" maxlength="60" placeholder="Ej. Viri"></div>
+    <div id="cprog"></div>
+    <label for="cc" id="ccl">Entra a</label><select id="cc">${opcCuentas(v.to, mias)}</select>`;
+}
+function pintaCobro(d) {
+  const q = $('#cq', d).value, pid = $('#cp', d).value;
+  $('#cpn', d).classList.toggle('hide', pid !== '__nueva');
+  $('#ccl', d).textContent = q === 'pago' ? 'Entra a' : 'Sale de';
+  const pend = q === 'pago' && pid !== '__nueva' ? C.pendientes(S, '1900-01-01', C.addDays(HOY(), 400)).find(p => p.prog.kind === 'transfer' && p.prog.from === pid) : null;
+  $('#cprog', d).innerHTML = pend ? `<label class="chk" style="border:0"><input type="checkbox" id="cpr" value="${pend.ref}" checked><span>Es su pago programado del ${fCorta(pend.fecha)} (${$$(pend.monto)})</span></label>` : '';
+}
 function formMov(tx = null, pre = {}) {
   let tipo = tx?.kind ?? pre.kind ?? 'gasto';
   const v = { amount: '', date: HOY(), note: '', ...pre, ...tx };
@@ -902,6 +920,12 @@ function formMov(tx = null, pre = {}) {
     const noLiab = a => !C.esPasivo(a);
     $('button[type=submit]', d).textContent = tx ? 'Guardar' : tipo === 'he' ? 'Agregar a la bitácora' : 'Registrar';
     if (tipo === 'he') { $('#campos', d).innerHTML = camposHoras(); return $('#hi', d).focus(); }
+    if (tipo === 'cobro') {
+      $('#campos', d).innerHTML = monto + camposCobro(v) + fecha + `<label for="n">Concepto</label><input id="n" maxlength="120" placeholder="Opcional">`;
+      ['#cq', '#cp'].forEach(x => $(x, d).addEventListener('change', () => pintaCobro(d))); pintaCobro(d);
+      $('button[type=submit]', d).textContent = 'Registrar';
+      return $('#m', d).focus();
+    }
     let h = monto;
     if (tipo === 'gasto') h += nota + sel('c', 'Categoría', opcCats, v.cat) + camposNuevaCat() + sel('fr', 'Pagado con', opcPago, v.from) + `<div id="cj"></div>`;
     if (tipo === 'ingreso') h += `<label for="it">Tipo de ingreso</label><select id="it">${Object.entries(C.INCOME_TYPES).map(([k, n]) => `<option value="${k}" ${k === v.incomeType ? 'selected' : ''}>${n}</option>`).join('')}</select>
@@ -960,6 +984,21 @@ function formMov(tx = null, pre = {}) {
       if (tipo === 'he') { set(C.agregarHoras(S, leerHoras(d)), 'Horas agregadas a tu bitácora'); return d.close(); }
       const amount = cent(val('m'));
       const date = val('f');
+      if (tipo === 'cobro') {
+        let N = S, pid = val('cp');
+        if (pid === '__nueva') {
+          const nom = (val('cpnn') || '').trim();
+          if (!nom) throw new Error('Escribe el nombre de la persona.');
+          N = C.agregarCuenta(N, { name: `${nom} me debe`, type: 'porCobrar', fecha: date });
+          pid = N.accounts.at(-1).id;
+        }
+        if (!pid) throw new Error('Elige a la persona.');
+        const pago = val('cq') === 'pago', mia = val('cc'), ref = pago && $('#cpr', d)?.checked ? $('#cpr', d).value : undefined;
+        const t = { kind: 'transfer', amount, date, from: pago ? pid : mia, to: pago ? mia : pid, note: val('n') || (pago ? `Cobro · ${acc(pid)?.name ?? ''}` : `Préstamo · ${acc(pid)?.name ?? ''}`) };
+        if (ref) t.schedRef = ref;
+        set(C.agregar(N, t), pago ? 'Cobro registrado' : 'Registrado: te lo deben');
+        return d.close();
+      }
       if (tipo === 'msi') {
         const cu = Number(val('cu'));
         if (acc(val('fr'))?.type === 'tdc') {

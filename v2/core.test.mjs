@@ -823,6 +823,17 @@ test('compra a meses con tarjeta: para no generar intereses solo cuenta la cuota
   assert.deepEqual([cm.total, cm.lista.length, cm.lista[0].quedan, cm.lista[0].proximo], [300000, 1, 3, '2027-01-10']);
   const pagada = C.agregar(S, { kind: 'transfer', from: deb, to: visa, amount: 100000, date: '2026-12-06', schedRef: `${prog}@2027-01-10` });
   assert.deepEqual([C.comprasMeses(pagada, visa, '2026-12-06').total, C.comprasMeses(pagada, visa, '2026-12-06').lista[0].quedan], [200000, 2]);
+  // Liquidar: un pago por lo que falta, ya no hay cuotas pendientes ni nada diferido, y cuenta hoy.
+  const liq = C.liquidarMeses(pagada, prog, '2026-12-07');
+  const t = liq.txs.at(-1);
+  assert.deepEqual([t.amount, t.from, t.to, t.date, t.schedRef, t.liquida], [200000, deb, visa, '2026-12-07', undefined, prog]);
+  assert.equal(C.comprasMeses(liq, visa, '2026-12-07').lista.length, 0);
+  assert.equal(C.pendientes(liq, '2026-12-01', '2027-12-31').filter(x => x.prog.id === prog).length, 0);
+  assert.equal(C.msiDiferido(liq, visa, '2026-12-30'), 0);
+  assert.equal(C.estadoTDC(liq, visa, '2026-12-31').alCorte, 832700); // 7,827 + 500 de contado; la tele ya quedó pagada
+  assert.throws(() => C.liquidarMeses(liq, prog, '2026-12-07'), /ya no tiene/);
+  // Antes de liquidar, el diferido histórico no cambia.
+  assert.equal(C.msiDiferido(liq, visa, '2026-12-05'), C.msiDiferido(S, visa, '2026-12-05'));
   // Pago sugerido: el programado de enero (cuota) ya cubre su parte; no pide los 3,000 completos.
   const sig = C.pagosTarjeta(S, '2026-12-05').find(p => p.estimado);
   assert.equal(sig.monto, 50000); // el corte de nov (7,827) va aparte; del de dic solo el contado: la cuota ya está programada

@@ -596,6 +596,20 @@ const sigCorte = (tdc, c) => { const [y, m] = parts(c), [ny, nm] = m === 12 ? [y
 // Compras a meses con tarjeta: un gasto de la tarjeta ligado (progId) a un programado con número de pagos (`count`)
 // que paga HACIA esa tarjeta. El banco solo cobra una cuota por corte: lo que aún no se factura al corte `c`
 // no se debe pagar para no generar intereses. Devuelve ese monto diferido.
+// Pagado hacia una compra a meses hasta `hasta`: sus cuotas registradas y su liquidación (`liquida`).
+const pagadoMeses = (S, progId, hasta = '9999-12-31') => S.txs
+  .filter(t => (t.schedRef?.startsWith(progId + '@') || t.liquida === progId) && t.date <= hasta)
+  .reduce((s, t) => s + t.amount, 0);
+// Liquidar una compra a meses hoy: un pago por lo que falta (desde la cuenta de sus cuotas) y el programado
+// termina antes de su siguiente cuota, para que no te las vuelva a pedir. Atómico: si el pago no pasa, nada cambia.
+// El pago cuenta en el periodo de hoy (no lleva schedRef); `liquida` lo liga a la compra.
+export function liquidarMeses(S, progId, fecha = hoy(), from) {
+  const p = byId(S.schedules, progId);
+  const x = p && comprasMeses(S, p.to, fecha).lista.find(c => c.prog.id === progId);
+  if (!x) throw new Error('Esa compra a meses ya no tiene cuotas pendientes.');
+  const N = editarProgramado(S, progId, { end: addDays(x.proximo, -1) });
+  return agregar(N, { kind: 'transfer', from: from ?? p.from, to: p.to, amount: x.restante, date: fecha, note: `Liquidación · ${p.name.split(' · ').pop()}`, liquida: progId });
+}
 export function msiDiferido(S, tdcId, c) {
   const tdc = cuenta(S, tdcId);
   let total = 0;
@@ -607,7 +621,9 @@ export function msiDiferido(S, tdcId, c) {
     let k = corteAnterior(tdc, addDays(g.date, 1)), n = 0;
     if (k < g.date) k = sigCorte(tdc, k);
     for (; k <= c && n < p.count; k = sigCorte(tdc, k)) n++;
-    total += Math.max(0, g.amount - Math.min(g.amount, n * p.amount));
+    // Lo que ya pagaste de esa compra (cuotas adelantadas o liquidación) tampoco queda diferido.
+    const pagado = pagadoMeses(S, p.id, c);
+    total += Math.min(Math.max(0, g.amount - Math.min(g.amount, n * p.amount)), Math.max(0, g.amount - pagado));
   }
   return total;
 }
@@ -623,7 +639,7 @@ export function comprasMeses(S, tdcId, hoyF = hoy()) {
     const ps = pend.filter(x => x.prog.id === p.id);
     if (!ps.length) continue;
     // Las cuotas se redondean hacia arriba: lo que falta nunca pasa de la compra menos lo ya pagado.
-    const pagado = S.txs.filter(t => t.schedRef?.startsWith(p.id + '@')).reduce((t, x) => t + x.amount, 0);
+    const pagado = pagadoMeses(S, p.id);
     const restante = Math.min(ps.reduce((t, x) => t + x.monto, 0), Math.max(0, g.amount - pagado));
     lista.push({ prog: p, gasto: g, cuota: p.amount, total: g.amount, quedan: ps.length, restante, proximo: ps[0].fecha, desde: p.from });
   }

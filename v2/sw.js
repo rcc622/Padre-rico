@@ -2,7 +2,7 @@
 // Red primero: así nunca corre un core.js viejo con un index.html nuevo. Sin internet, usa el cache.
 // Con internet LENTO o atorado no se queda esperando: a los 4 s abre la copia guardada completa
 // (página y archivos de la misma copia, para no mezclar versiones) y la próxima vez con buena señal se actualiza.
-const C = 'pr2-v51';
+const C = 'pr2-v52';
 const FILES = ['./', './index.html', './core.js', './manifest.json', './icon.svg'];
 const ESPERA = 4000;
 const deCache = new Set(); // pestañas cuya página salió del cache
@@ -19,6 +19,8 @@ const guardar = (req, r) => {
 const delCache = req => caches.match(req, { ignoreSearch: true });
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  // La app pregunta por sw.js para saber si hay versión nueva: siempre directo a internet, sin guardarlo.
+  if (new URL(e.request.url).pathname.endsWith('/sw.js')) return;
   if (e.request.mode === 'navigate') {
     const id = e.resultingClientId;
     // La descarga sigue aunque se use la copia guardada: cuando termina se guarda, y la siguiente vez abre lo nuevo.

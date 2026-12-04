@@ -254,6 +254,9 @@ details[open] summary::after{transform:rotate(225deg);margin-top:4px}
   dialog::before{display:none}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+#nueva{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:30;display:flex;align-items:center;gap:12px;background:#2F5246;color:#fff;border-radius:14px;padding:10px 10px 10px 16px;box-shadow:0 6px 24px rgba(0,0,0,.18);max-width:560px;margin:0 auto}
+#nueva span{flex:1;font-size:15px;line-height:1.3}
+#nueva button{background:#fff;color:#2F5246;border:0;border-radius:10px;min-height:44px;padding:0 16px;font-weight:700;font-size:15px}
 </style>
 </head>
 <body>
@@ -276,6 +279,28 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { scope: './' }).then(reg => {
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update().catch(() => {}));
   }).catch(() => {});
+  // ¿Hay versión nueva publicada? Se pregunta directo a internet (sin cache) al abrir y al volver a la app.
+  // Si la hay, aviso con botón "Actualizar": hace lo mismo que la página de reparación (quita la copia vieja y
+  // recarga), sin tocar tus datos. Así no depende de que el service worker se actualice solo.
+  const vLocal = () => Number(document.querySelector('script[type=module]')?.textContent.match(/core\.js\?v=(\d+)/)?.[1] || 0);
+  const actualizar = async () => {
+    try {
+      for (const r of await navigator.serviceWorker.getRegistrations()) if (new URL(r.scope).pathname === new URL('./', location.href).pathname) await r.unregister();
+      if (window.caches) for (const k of await caches.keys()) if (k.startsWith('pr2-')) await caches.delete(k);
+    } catch (e) {}
+    location.replace(new URL('./?r=' + Date.now(), location.href));
+  };
+  const revisar = () => fetch('sw.js?c=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
+    const v = Number(t.match(/const C = 'pr2-v(\d+)'/)?.[1] || 0);
+    if (!v || v <= vLocal() || document.getElementById('nueva')) return;
+    const b = document.createElement('div');
+    b.id = 'nueva'; b.setAttribute('role', 'status');
+    b.innerHTML = `<span>Hay una versión nueva de la app (v${v}).</span><button type="button">Actualizar</button>`;
+    b.querySelector('button').addEventListener('click', e => { e.target.disabled = true; e.target.textContent = 'Actualizando…'; actualizar(); });
+    document.body.appendChild(b);
+  }).catch(() => {});
+  addEventListener('load', revisar);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && revisar());
   // Llegó una versión nueva de la app: recargar sola (si hay un formulario abierto, al cerrarlo).
   let yaHabia = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -288,7 +313,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=51';
+import * as C from './core.js?v=52';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.

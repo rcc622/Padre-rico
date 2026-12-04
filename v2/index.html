@@ -324,7 +324,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=59';
+import * as C from './core.js?v=60';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -1447,7 +1447,7 @@ function formProg(s = null, pre = {}) {
   const d = abrir(`<form id="fp" novalidate><h2 id="dlgTitle">${s ? 'Editar' : 'Nuevo'} pago programado</h2>
     <label for="pn">Nombre</label><input id="pn" required value="${esc(v.name)}" placeholder="Renta, Salario, Colegio…">
     <label for="pk">Tipo</label><select id="pk">${TIPOS_P.map(([x, n]) => `<option value="${x}" ${x === tipoDe(v) ? 'selected' : ''}>${n}</option>`).join('')}</select>
-    <label for="pm">Monto</label><input id="pm" inputmode="decimal" value="${v.amount ? v.amount / 100 : ''}">
+    <label for="pm">${v.count > 1 ? 'Monto de cada pago (mensualidad, no el total)' : 'Monto'}</label><input id="pm" inputmode="decimal" value="${v.amount ? v.amount / 100 : ''}">${v.count > 1 ? `<p class="muted">${v.count} pagos = ${$$(v.amount * v.count)} en total.</p>` : ''}
     <div id="pcuentas"></div>
     <label for="pf">Frecuencia</label><select id="pf">${[['mensual', 'Mensual / quincenal (días del mes)'], ['semanal', 'Semanal'], ['unico', 'Una sola vez']].map(([k, n]) => `<option value="${k}" ${k === v.freq ? 'selected' : ''}>${n}</option>`).join('')}</select>
     <div id="pdias"><label for="pd">Días del mes (ej. 15 o 15,30)</label><input id="pd" inputmode="numeric" value="${(v.days ?? []).join(',')}"></div>

@@ -313,7 +313,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=55';
+import * as C from './core.js?v=56';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -1397,9 +1397,16 @@ function formCuenta(a = null, pre = {}) {
 }
 function formProg(s = null, pre = {}) {
   const v = { name: '', kind: 'gasto', freq: 'mensual', days: [15], start: HOY(), amount: 0, ...pre, ...s };
+  // Las transferencias se muestran en tres tipos (solo en pantalla; todas se guardan como kind 'transfer').
+  const tipoDe = x => x.kind !== 'transfer' ? x.kind : acc(x.from)?.type === 'porCobrar' ? 'cobro' : C.esPasivo(acc(x.to)) ? 'credito' : 'ahorro';
+  const TIPOS_P = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['credito', 'Pago a crédito (tarjeta o deuda)'], ['ahorro', 'Ahorro o mover dinero'], ['cobro', 'Cobro (alguien te debe)']];
+  const mio = a => !C.esPasivo(a) && a.type !== 'porCobrar';
+  // Qué cuentas ofrecer en "sale de" / "entra a" según el tipo (la que ya tenía guardada siempre aparece).
+  const CTAS = { credito: [mio, a => C.esPasivo(a)], ahorro: [mio, mio], cobro: [a => a.type === 'porCobrar', mio], gasto: [() => true], ingreso: [null, () => true] };
+  const ROT = { credito: ['Normalmente lo pagas desde', 'Tarjeta o deuda'], ahorro: ['Sale de', 'Entra a'], cobro: ['Te lo debe', 'Entra a'], gasto: ['Sale de'], ingreso: [null, 'Entra a'] };
   const d = abrir(`<form id="fp" novalidate><h2 id="dlgTitle">${s ? 'Editar' : 'Nuevo'} pago programado</h2>
     <label for="pn">Nombre</label><input id="pn" required value="${esc(v.name)}" placeholder="Renta, Salario, Colegio…">
-    <label for="pk">Tipo</label><select id="pk"><option value="gasto" ${v.kind === 'gasto' ? 'selected' : ''}>Gasto</option><option value="ingreso" ${v.kind === 'ingreso' ? 'selected' : ''}>Ingreso</option><option value="transfer" ${v.kind === 'transfer' ? 'selected' : ''}>Pago a deuda, ahorro o cobro</option></select>
+    <label for="pk">Tipo</label><select id="pk">${TIPOS_P.map(([x, n]) => `<option value="${x}" ${x === tipoDe(v) ? 'selected' : ''}>${n}</option>`).join('')}</select>
     <label for="pm">Monto</label><input id="pm" inputmode="decimal" value="${v.amount ? v.amount / 100 : ''}">
     <div id="pcuentas"></div>
     <label for="pf">Frecuencia</label><select id="pf">${[['mensual', 'Mensual / quincenal (días del mes)'], ['semanal', 'Semanal'], ['unico', 'Una sola vez']].map(([k, n]) => `<option value="${k}" ${k === v.freq ? 'selected' : ''}>${n}</option>`).join('')}</select>
@@ -1409,9 +1416,10 @@ function formProg(s = null, pre = {}) {
     <p class="err" id="err" role="alert"></p>
     <div class="actions">${s ? `<button type="button" class="ghost" id="ppaus">${s.pausado ? 'Reanudar' : 'Pausar'}</button><button type="button" class="danger" id="pdel">Borrar</button>` : ''}<button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Guardar</button></div></form>`);
   const pinta = () => {
-    const k = $('#pk', d).value;
-    $('#pcuentas', d).innerHTML = (k !== 'ingreso' ? `<label for="pfr">${k === 'transfer' ? 'Normalmente lo pagas desde' : 'Sale de'}</label><select id="pfr">${opcCuentas(v.from)}</select>${k === 'transfer' ? '<p class="muted">Solo para tu proyección (de qué cuenta saldrá el dinero). No se cobra solo: al tocar Pagar eliges la cuenta.</p>' : ''}` : '')
-      + (k !== 'gasto' ? `<label for="pto">Entra a</label><select id="pto">${opcCuentas(v.to)}</select>` : '')
+    const t = $('#pk', d).value, k = t === 'gasto' || t === 'ingreso' ? t : 'transfer';
+    const [fFr, fTo] = CTAS[t], [rFr, rTo] = ROT[t], con = (f, cur) => a => f(a) || (t === tipoDe(v) && a.id === cur);
+    $('#pcuentas', d).innerHTML = (fFr ? `<label for="pfr">${rFr}</label><select id="pfr">${opcCuentas(v.from, con(fFr, v.from))}</select>${k === 'transfer' ? `<p class="muted">Solo para tu proyección. No se ${t === 'cobro' ? 'cobra' : 'paga'} solo: al registrarlo eliges la cuenta.</p>` : ''}` : '')
+      + (fTo ? `<label for="pto">${rTo}</label><select id="pto">${opcCuentas(v.to, con(fTo, v.to))}</select>` : '')
       + (k === 'gasto' ? `<label for="pcat">Categoría</label><select id="pcat">${opcCats(v.cat)}</select>` : '')
       + (k === 'ingreso' ? `<label for="pit">Tipo de ingreso</label><select id="pit">${Object.entries(C.INCOME_TYPES).map(([x, n]) => `<option value="${x}" ${x === v.incomeType ? 'selected' : ''}>${n}</option>`).join('')}</select>` : '');
     $('#pdias', d).classList.toggle('hide', $('#pf', d).value !== 'mensual');
@@ -1422,7 +1430,7 @@ function formProg(s = null, pre = {}) {
   $('#fp', d).addEventListener('submit', e => {
     e.preventDefault();
     intentar(() => {
-      const k = $('#pk', d).value, f = $('#pf', d).value;
+      const t = $('#pk', d).value, k = t === 'gasto' || t === 'ingreso' ? t : 'transfer', f = $('#pf', d).value;
       const days = $('#pd', d).value.split(',').map(Number).filter(x => x >= 1 && x <= 31);
       if (f === 'mensual' && !days.length) throw new Error('Escribe al menos un día del mes.');
       const p = {
@@ -1431,6 +1439,7 @@ function formProg(s = null, pre = {}) {
         from: k !== 'ingreso' ? $('#pfr', d).value : undefined, to: k !== 'gasto' ? $('#pto', d).value : undefined,
         cat: k === 'gasto' ? $('#pcat', d).value : undefined, incomeType: k === 'ingreso' ? $('#pit', d).value : undefined,
       };
+      if (k === 'transfer' && (!p.from || !p.to)) throw new Error(t === 'cobro' ? 'Primero crea la cuenta de quien te debe (Cuentas → Alguien me debe).' : 'Elige las dos cuentas.');
       if (k === 'transfer' && p.from === p.to) throw new Error('Origen y destino son iguales.');
       set(s ? C.editarProgramado(S, s.id, p) : C.agregarProgramado(S, p), 'Guardado');
       d.close();

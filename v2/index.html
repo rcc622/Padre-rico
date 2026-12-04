@@ -313,7 +313,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=53';
+import * as C from './core.js?v=54';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -731,7 +731,7 @@ function aplicarPago(a) {
   const d = abrir(`<h2 id="dlgTitle">Aplicar un pago a ${esc(a.name)}</h2>
     ${sec('Liquidar compras a meses', meses.map(x => `<button type="button" class="fila" data-liq="${x.prog.id}">${dos(nom(x.prog), $$(x.restante), `quedan ${x.quedan} de ${$$(x.cuota)}`)}${lu('chevron-right', 18)}</button>`).join(''))}
     ${sec('Pagar ya una compra o pago programado', progs.map(p => `<button type="button" class="fila" data-prog="${p.prog.id}" data-f="${p.fecha}">${dos(nom(p.prog), $$(p.monto), `programado ${fCorta(p.fecha)}`)}${lu('chevron-right', 18)}</button>`).join('')
-      + sinProg.map(x => `<button type="button" class="fila" data-compra="${x.tx.id}">${dos(esc(x.tx.note || 'Compra'), $$(x.tx.amount), `compra ${fCorta(x.tx.date)} · sin pago programado`)}${lu('chevron-right', 18)}</button>`).join(''))}
+      + sinProg.map(x => `<button type="button" class="fila" data-compra="${x.tx.id}">${dos(esc(x.tx.note || 'Compra'), $$(x.tx.amount), `compra ${fCorta(x.tx.date)} · se paga ${fCorta(x.limite)}`)}${lu('chevron-right', 18)}</button>`).join(''))}
     ${sec('Abono libre', `<button type="button" class="fila" data-otro>${dos(`${lu('plus')} Otro monto`, '', 'Un abono que no es de una compra en particular.')}${lu('chevron-right', 18)}</button>`)}
     <div class="actions"><button type="button" class="ghost" data-cerrar>Cancelar</button></div>`);
   d.querySelectorAll('[data-liq]').forEach(b => b.addEventListener('click', () => liquidar(a, meses.find(x => x.prog.id === b.dataset.liq))));
@@ -1225,7 +1225,7 @@ function vCuentas() {
         ${a.type !== 'inversion' && envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><button class="fila" data-a="cajita" data-id="${e.id}" aria-label="${esc(e.name)}: mover dinero o editar">${dos(`${lu('coins')} ${esc(e.name)}`, $$(C.saldoCajita(S, e.id)), e.meta ? `meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}` : '')}${lu('chevron-right', 18)}</button></div>`).join('') : ''}
         ${(() => { sinProg = C.comprasSinProgramar(S, a.id, HOY()); return ''; })()}
         ${progs.length || sinProg.length ? `<div class="row desg"><span class="muted">Desglose</span></div>` : ''}
-        ${sinProg.map(x => `<div class="row">${dos(esc(x.tx.note || 'Compra'), $$(x.tx.amount), `compra ${fCorta(x.tx.date)} · <span class="pill warn">sin programar</span>`)}<button class="small ghost" data-a="programarCompra" data-id="${x.tx.id}" aria-label="Programar el pago de ${esc(x.tx.note || 'la compra')} para el ${fCorta(x.limite)}">Programar</button></div>`).join('')}
+        ${sinProg.map(x => `<div class="row">${dos(esc(x.tx.note || 'Compra'), $$(x.tx.amount), `compra ${fCorta(x.tx.date)} · entra al corte del ${fCorta(x.corte)} · se paga ${fCorta(x.limite)}`)}</div>`).join('')}
         ${progs.map(({ s: g, ps }) => { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<div class="row"><button class="fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}">${dos(esc(g.name.split(' · ').pop()), $$(fin ? totProg(a, g, ps) : g.amount), `${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}`)}</button><button class="small ghost" data-a="registrarProg" data-id="${g.id}" data-f="${ps[0].fecha}" aria-label="${cobro ? 'Registrar cobro de' : 'Registrar pago de'} ${esc(g.name)}">${cobro ? 'Cobrar' : 'Pagar'}</button></div>`; }).join('')}
         ${(() => { // compras a meses: cuánto costaría liquidarlas hoy
           if (a.type !== 'tdc') return '';

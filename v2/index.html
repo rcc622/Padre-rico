@@ -302,6 +302,7 @@ if ('serviceWorker' in navigator) {
     } catch (e) {}
     location.replace(new URL('./?r=' + Date.now(), location.href));
   };
+  window.prActualizar = actualizar;
   const revisar = () => fetch('sw.js?c=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
     const v = Number(t.match(/const C = 'pr2-v(\d+)'/)?.[1] || 0);
     if (!v || v <= vLocal() || document.getElementById('nueva')) return;
@@ -325,7 +326,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=64';
+import * as C from './core.js?v=65';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -461,7 +462,7 @@ function intentar(fn, errEl) {
 // ---------- utilidades de vista ----------
 const $ = (s, el = document) => el.querySelector(s);
 // Iconos de línea Lucide (ISC) https://lucide.dev — los mismos de la v1, en línea y sin CDN.
-const LU = {"plus": "<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>", "chevron-left": "<path d=\"m15 18-6-6 6-6\"/>", "chevron-right": "<path d=\"m9 18 6-6-6-6\"/>", "check": "<path d=\"M20 6 9 17l-5-5\"/>", "alert": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>", "trending-up": "<path d=\"M16 7h6v6\"/><path d=\"m22 7-8.5 8.5-5-5L2 17\"/>", "calendar": "<path d=\"M8 2v4\"/><path d=\"M16 2v4\"/><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\"/><path d=\"M3 10h18\"/>", "house": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>", "wallet": "<path d=\"M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1\"/><path d=\"M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4\"/>", "target": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><circle cx=\"12\" cy=\"12\" r=\"6\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/>", "receipt": "<path d=\"M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z\"/><path d=\"M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8\"/><path d=\"M12 17.5v-11\"/>", "coins": "<circle cx=\"8\" cy=\"8\" r=\"6\"/><path d=\"M18.09 10.37A6 6 0 1 1 10.34 18\"/><path d=\"M7 6h1v4\"/><path d=\"m16.71 13.88.7.71-2.82 2.82\"/>", "shopping-cart": "<circle cx=\"8\" cy=\"21\" r=\"1\"/><circle cx=\"19\" cy=\"21\" r=\"1\"/><path d=\"M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12\"/>", "credit-card": "<rect width=\"20\" height=\"14\" x=\"2\" y=\"5\" rx=\"2\"/><line x1=\"2\" x2=\"22\" y1=\"10\" y2=\"10\"/>", "piggy-bank": "<path d=\"M11 17h3v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-3a3.16 3.16 0 0 0 2-2h1a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1h-1a5 5 0 0 0-2-4V3a4 4 0 0 0-3.2 1.6l-.3.4H11a6 6 0 0 0-6 6v1a5 5 0 0 0 2 4v3a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1z\"/><path d=\"M16 10h.01\"/><path d=\"M2 8v1a2 2 0 0 0 2 2h1\"/>", "banknote": "<rect width=\"20\" height=\"12\" x=\"2\" y=\"6\" rx=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/><path d=\"M6 12h.01M18 12h.01\"/>", "list": "<path d=\"M3 5h.01\"/><path d=\"M3 12h.01\"/><path d=\"M3 19h.01\"/><path d=\"M8 5h13\"/><path d=\"M8 12h13\"/><path d=\"M8 19h13\"/>", "ellipsis": "<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/>", "arrow-left-right": "<path d=\"M8 3 4 7l4 4\"/><path d=\"M4 7h16\"/><path d=\"m16 21 4-4-4-4\"/><path d=\"M20 17H4\"/>", "arrow-down-left": "<path d=\"M17 7 7 17\"/><path d=\"M17 17H7V7\"/>", "undo": "<path d=\"M9 14 4 9l5-5\"/><path d=\"M4 9h10.5a5.5 5.5 0 0 1 0 11H11\"/>", "equal": "<path d=\"M5 9h14\"/><path d=\"M5 15h14\"/>", "flag": "<path d=\"M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z\"/><path d=\"M4 22v-7\"/>"};
+const LU = {"plus": "<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>", "chevron-left": "<path d=\"m15 18-6-6 6-6\"/>", "chevron-right": "<path d=\"m9 18 6-6-6-6\"/>", "check": "<path d=\"M20 6 9 17l-5-5\"/>", "alert": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\"/><path d=\"M12 9v4\"/><path d=\"M12 17h.01\"/>", "trending-up": "<path d=\"M16 7h6v6\"/><path d=\"m22 7-8.5 8.5-5-5L2 17\"/>", "calendar": "<path d=\"M8 2v4\"/><path d=\"M16 2v4\"/><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\"/><path d=\"M3 10h18\"/>", "house": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\"/><path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>", "wallet": "<path d=\"M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1\"/><path d=\"M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4\"/>", "target": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><circle cx=\"12\" cy=\"12\" r=\"6\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/>", "receipt": "<path d=\"M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z\"/><path d=\"M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8\"/><path d=\"M12 17.5v-11\"/>", "coins": "<circle cx=\"8\" cy=\"8\" r=\"6\"/><path d=\"M18.09 10.37A6 6 0 1 1 10.34 18\"/><path d=\"M7 6h1v4\"/><path d=\"m16.71 13.88.7.71-2.82 2.82\"/>", "shopping-cart": "<circle cx=\"8\" cy=\"21\" r=\"1\"/><circle cx=\"19\" cy=\"21\" r=\"1\"/><path d=\"M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12\"/>", "credit-card": "<rect width=\"20\" height=\"14\" x=\"2\" y=\"5\" rx=\"2\"/><line x1=\"2\" x2=\"22\" y1=\"10\" y2=\"10\"/>", "piggy-bank": "<path d=\"M11 17h3v2a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1v-3a3.16 3.16 0 0 0 2-2h1a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1h-1a5 5 0 0 0-2-4V3a4 4 0 0 0-3.2 1.6l-.3.4H11a6 6 0 0 0-6 6v1a5 5 0 0 0 2 4v3a1 1 0 0 0 1 1h2a1 1 0 0 0 1-1z\"/><path d=\"M16 10h.01\"/><path d=\"M2 8v1a2 2 0 0 0 2 2h1\"/>", "banknote": "<rect width=\"20\" height=\"12\" x=\"2\" y=\"6\" rx=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/><path d=\"M6 12h.01M18 12h.01\"/>", "list": "<path d=\"M3 5h.01\"/><path d=\"M3 12h.01\"/><path d=\"M3 19h.01\"/><path d=\"M8 5h13\"/><path d=\"M8 12h13\"/><path d=\"M8 19h13\"/>", "ellipsis": "<circle cx=\"12\" cy=\"12\" r=\"1\"/><circle cx=\"19\" cy=\"12\" r=\"1\"/><circle cx=\"5\" cy=\"12\" r=\"1\"/>", "arrow-left-right": "<path d=\"M8 3 4 7l4 4\"/><path d=\"M4 7h16\"/><path d=\"m16 21 4-4-4-4\"/><path d=\"M20 17H4\"/>", "arrow-down-left": "<path d=\"M17 7 7 17\"/><path d=\"M17 17H7V7\"/>", "undo": "<path d=\"M9 14 4 9l5-5\"/><path d=\"M4 9h10.5a5.5 5.5 0 0 1 0 11H11\"/>", "equal": "<path d=\"M5 9h14\"/><path d=\"M5 15h14\"/>", "refresh-cw": "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/>", "flag": "<path d=\"M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z\"/><path d=\"M4 22v-7\"/>"};
 const ICO_TIPO = { debito: 'wallet', efectivo: 'banknote', ahorro: 'piggy-bank', inversion: 'trending-up', tdc: 'credit-card', deuda: 'receipt', porCobrar: 'arrow-down-left' };
 const navP = q => `<div class="pnav"><button class="icon" data-a="qnaMover" data-d="-1" aria-label="Periodo anterior">${lu('chevron-left', 22)}</button><b>${tituloQ(q)}</b><button class="icon" data-a="qnaMover" data-d="1" aria-label="Periodo siguiente">${lu('chevron-right', 22)}</button></div>`;
 const lu = (n, sz = '1em') => `<svg class="ico" width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${LU[n]}</svg>`;
@@ -567,7 +568,14 @@ function render() {
   app.innerHTML = { inicio: vInicio, movs: vMovs, cuentas: vCuentas, plan: vPlan, mas: vMas }[tab](avisos);
   enlazar(app);
   pintaSync();
-  if ($('#verApp') && window.caches) caches.keys().then(ks => { const v = ks.find(k => k.startsWith('pr2-')); if (v && $('#verApp')) $('#verApp').textContent = 'Versión de la app: ' + v.replace('pr2-', ''); }).catch(() => {});
+  if ($('#verApp')) {
+    const vp = document.querySelector('script[type=module]')?.textContent.match(/core\.js\?v=(\d+)/)?.[1];
+    $('#verApp').textContent = `Versión de la app: v${vp ?? '?'}`;
+    fetch('sw.js?c=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
+      const vn = t.match(/const C = 'pr2-v(\d+)'/)?.[1];
+      if (vn && $('#verApp')) $('#verApp').textContent = Number(vn) > Number(vp) ? `Tienes la v${vp}; ya salió la v${vn}.` : `Versión de la app: v${vp} (la más nueva)`;
+    }).catch(() => {});
+  }
 }
 // Delegación: cada botón con data-a="accion" llama a ACC[accion](dataset).
 function enlazar(root) {
@@ -1453,6 +1461,8 @@ function vMas() {
   <div class="card"><p class="muted">Descárgalo de vez en cuando, aunque tengas la nube.</p>
     <div class="actions"><button data-a="exportar">Descargar respaldo</button><label class="btn ghost" style="margin:0">Restaurar<input type="file" accept="application/json" data-a="importar" class="sr"></label></div></div>
   <p class="muted" id="verApp" style="margin:14px 2px 0;text-align:center"></p>
+  <button class="ghost wide" data-a="forzarAct" style="margin-top:8px">${lu('refresh-cw')} Actualizar la app</button>
+  <p class="muted" style="margin:6px 2px 0;text-align:center;font-size:14px">Descarga la versión más nueva. No borra tus datos.</p>
   <details class="card" style="margin-top:12px"><summary>Avanzado: bitácora de Padre Rico v1</summary><p class="muted">Sube un backup de la versión anterior para traer tu bitácora diaria como <b>historial</b> de consulta. No cambia saldos ni topes, y la puedes borrar después.</p>
     <label class="btn ghost wide" style="margin:10px 0 0">Elegir backup v1<input type="file" accept="application/json" data-a="importarV1" class="sr" aria-label="Elegir backup v1"></label>
     ${S.txs.some(t => t.hist) ? `<button class="danger wide" data-a="borrarHist" style="margin-top:8px">Borrar historial importado (${S.txs.filter(t => t.hist).length})</button>` : ''}</details>`;
@@ -1777,6 +1787,7 @@ const ACC = {
   },
   verMeses: ({ id }) => verMeses(acc(id)),
   nuevoPagoDeuda: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', to: id, from: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*TDC$/i, '') + ' · ' }),
+  forzarAct: (_, el) => { if (!window.prActualizar) return location.reload(); el.disabled = true; el.textContent = 'Actualizando…'; window.prActualizar(); },
   programarPrestamo: ({ id, m }) => { const t = S.txs.find(x => x.id === id); if (!t) return; formProg(null, { kind: 'transfer', freq: 'unico', from: t.to, to: t.from, amount: Number(m), start: HOY(), name: acc(t.to).name.replace(/\s*me debe$/i, '') + ' · ' + (t.note || 'Préstamo').replace(/^Préstamo · .*$/, 'Préstamo') }); },
   nuevoCobro: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', from: id, to: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*me debe$/i, '') + ' · ' }),
   editarProg: ({ id }) => formProg(S.schedules.find(s => s.id === id)),

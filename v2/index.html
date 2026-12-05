@@ -150,6 +150,7 @@ button.row.fila{border-top:1px solid var(--line)}
 .row.desg+button.row.fila{border-top:0}
 .fila .end>.ico{color:#8A847B;margin-left:-4px}
 .row.desg{min-height:0;padding:10px 0 0;font-weight:600}
+.desg-aviso{margin:10px 0 0;font-size:14px}
 .tipo-pago{margin:6px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .row.desg .desg-sub{font-weight:400;font-size:13px}
 .split{display:block;width:100%;min-height:0;background:none;color:var(--txt);border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0 10px;text-align:left;font:inherit}
@@ -324,7 +325,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=61';
+import * as C from './core.js?v=63';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -713,6 +714,22 @@ function metaAhorro(q, r = C.reporteQuincena(S, q)) {
 // Puntaje Padre Rico: 70+ verde, 40+ azul, menos rojo (igual que la v1).
 // Renglón de un programado (pago o cobro) en la tarjeta de una cuenta.
 function filaProg(a, g, ps, cobro) { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<div class="row"><button class="fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}">${dos(esc(g.name.split(' · ').pop()), $$(fin ? totProg(a, g, ps) : g.amount), `${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}`)}</button><button class="small ghost" data-a="registrarProg" data-id="${g.id}" data-f="${ps[0].fecha}" aria-label="${cobro ? 'Registrar cobro de' : 'Registrar pago de'} ${esc(g.name)}">${cobro ? 'Cobrar' : 'Pagar'}</button></div>`; }
+// "Te deben": lo que la persona debe y no tiene cobro programado (p. ej. un "Le presté" suelto).
+// Se explica con sus préstamos más recientes hasta cubrir la diferencia; lo que sobra viene de antes.
+function sinFechaCobro(a, s, progs) {
+  const prog = progs.reduce((t, { s: g, ps }) => t + (g.freq === 'unico' || g.count || g.end ? totProg(a, g, ps) : 0), 0);
+  const resto = s - prog;
+  if (resto < 0 && progs.length) return `<p class="muted desg-aviso">Lo programado suma ${$$(-resto)} más de lo que te debe. Revisa si ya te pagó algo sin registrarlo.</p>`;
+  if (resto <= 0) return '';
+  let falta = resto;
+  const filas = S.txs.filter(t => t.kind === 'transfer' && t.to === a.id).sort((x, y) => y.date.localeCompare(x.date)).flatMap(t => {
+    if (falta <= 0) return [];
+    const m = Math.min(t.amount, falta); falta -= m;
+    return [`<div class="row">${dos(esc(t.note || 'Préstamo'), $$(m), `le prestaste ${fCorta(t.date)}${m < t.amount ? ` · faltan ${$$(m)} de ${$$(t.amount)}` : ''}`)}<button class="small ghost" data-a="programarPrestamo" data-id="${t.id}" data-m="${m}" aria-label="Programar el cobro de ${esc(t.note || 'este préstamo')}">Programar</button></div>`];
+  });
+  if (falta > 0) filas.push(`<div class="row">${dos('Saldo anterior', $$(falta), 'lo que ya te debía al empezar')}</div>`);
+  return `<div class="row desg"><span class="muted">Sin fecha de cobro</span><span class="muted desg-sub">${$$(resto)}</span></div>${filas.join('')}`;
+}
 // Debajo del saldo de una tarjeta: cuánto de lo que debes es a meses y cuánto de contado (barra + leyenda).
 function splitTDC(a, s) {
   const cm = C.comprasMeses(S, a.id, HOY());
@@ -887,14 +904,18 @@ function camposCobro(v) {
     <label for="cp">Persona</label><select id="cp">${gente.map(a => `<option value="${a.id}" ${a.id === v.from ? 'selected' : ''}>${esc(a.name)} · debe ${$$(C.saldo(S, a.id))}</option>`).join('')}<option value="__nueva">+ Persona nueva…</option></select>
     <div id="cpn" class="${gente.length ? 'hide' : ''}"><label for="cpnn">Nombre</label><input id="cpnn" maxlength="60" placeholder="Ej. Viri"></div>
     <div id="cprog"></div>
+    <div id="cfe" class="hide"><label for="cfd">¿Cuándo te lo paga? <span class="muted">(opcional)</span></label><input id="cfd" type="date"><p class="muted">Si pones fecha, queda como cobro programado y te sale en Pendiente.</p></div>
     <label for="cc" id="ccl">Entra a</label><select id="cc">${opcCuentas(v.to, mias)}</select>`;
 }
 function pintaCobro(d) {
   const q = $('#cq', d).value, pid = $('#cp', d).value;
   $('#cpn', d).classList.toggle('hide', pid !== '__nueva');
   $('#ccl', d).textContent = q === 'pago' ? 'Entra a' : 'Sale de';
-  const pend = q === 'pago' && pid !== '__nueva' ? C.pendientes(S, '1900-01-01', C.addDays(HOY(), 400)).find(p => p.prog.kind === 'transfer' && p.prog.from === pid) : null;
-  $('#cprog', d).innerHTML = pend ? `<label class="chk" style="border:0"><input type="checkbox" id="cpr" value="${pend.ref}" checked><span>Es su pago programado del ${fCorta(pend.fecha)} (${$$(pend.monto)})</span></label>` : '';
+  $('#cfe', d).classList.toggle('hide', q !== 'presto');
+  // Me pagó: elige cuál de sus cobros programados es (o ninguno). Se preselecciona el que coincide con el monto.
+  const pend = q === 'pago' && pid !== '__nueva' ? C.pendientes(S, '1900-01-01', C.addDays(HOY(), 400)).filter(p => p.prog.kind === 'transfer' && p.prog.from === pid) : [];
+  const m = C.toCents($('#m', d)?.value || '0'), igual = pend.find(p => p.monto === m);
+  $('#cprog', d).innerHTML = pend.length ? `<label for="cpr">¿Cuál cobro es?</label><select id="cpr"><option value="">Ninguno (abono suelto)</option>${pend.map(p => `<option value="${p.ref}" ${p === (igual ?? pend[0]) ? 'selected' : ''}>${esc(p.prog.name.split(' · ').pop())} · ${$$(p.monto)} · ${fCorta(p.fecha)}</option>`).join('')}</select>` : '';
 }
 function formMov(tx = null, pre = {}) {
   let tipo = tx?.kind ?? pre.kind ?? 'gasto';
@@ -923,6 +944,7 @@ function formMov(tx = null, pre = {}) {
     if (tipo === 'cobro') {
       $('#campos', d).innerHTML = monto + camposCobro(v) + fecha + `<label for="n">Concepto</label><input id="n" maxlength="120" placeholder="Opcional">`;
       ['#cq', '#cp'].forEach(x => $(x, d).addEventListener('change', () => pintaCobro(d))); pintaCobro(d);
+      $('#m', d).addEventListener('change', () => { const sl = $('#cpr', d); if (!sl) return; const m = C.toCents($('#m', d).value || '0'); const o = [...sl.options].find(o => o.textContent.includes(` · ${$$(m)} · `)); if (o) sl.value = o.value; });
       $('button[type=submit]', d).textContent = 'Registrar';
       return $('#m', d).focus();
     }
@@ -993,10 +1015,17 @@ function formMov(tx = null, pre = {}) {
           pid = N.accounts.at(-1).id;
         }
         if (!pid) throw new Error('Elige a la persona.');
-        const pago = val('cq') === 'pago', mia = val('cc'), ref = pago && $('#cpr', d)?.checked ? $('#cpr', d).value : undefined;
-        const t = { kind: 'transfer', amount, date, from: pago ? pid : mia, to: pago ? mia : pid, note: val('n') || (pago ? `Cobro · ${acc(pid)?.name ?? ''}` : `Préstamo · ${acc(pid)?.name ?? ''}`) };
+        const pago = val('cq') === 'pago', mia = val('cc'), ref = pago ? $('#cpr', d)?.value || undefined : undefined;
+        const persona = (acc(pid) ?? N.accounts.find(a => a.id === pid))?.name ?? '';
+        const t = { kind: 'transfer', amount, date, from: pago ? pid : mia, to: pago ? mia : pid, note: val('n') || (pago ? `Cobro · ${persona}` : `Préstamo · ${persona}`) };
         if (ref) t.schedRef = ref;
-        set(C.agregar(N, t), pago ? 'Cobro registrado' : 'Registrado: te lo deben');
+        N = C.agregar(N, t);
+        const cuando = !pago && val('cfd');
+        if (cuando) {
+          if (cuando < date) throw new Error('La fecha de cobro no puede ser antes del préstamo.');
+          N = C.agregarProgramado(N, { name: `${persona.replace(/\s*me debe$/i, '')} · ${val('n') || 'Préstamo'}`, kind: 'transfer', freq: 'unico', from: pid, to: mia, start: cuando, amount });
+        }
+        set(N, pago ? 'Cobro registrado' : cuando ? `Cobro programado para el ${fCorta(cuando)}` : 'Registrado: te lo deben');
         return d.close();
       }
       if (tipo === 'msi') {
@@ -1311,11 +1340,7 @@ function vCuentas() {
         ${a.type === 'tdc' ? desgloseTDC(a, progs, sinProg) : `
         ${progs.length ? `<div class="row desg"><span class="muted">Desglose</span></div>` : ''}
         ${progs.map(({ s: g, ps }) => filaProg(a, g, ps, cobro)).join('')}`}
-        ${(() => { // lo que debe la persona y aún no tiene fecha de cobro
-          if (!cobro) return '';
-          const resto = s - progs.reduce((t, { s: g, ps }) => t + (g.freq === 'unico' || g.count || g.end ? totProg(a, g, ps) : 0), 0);
-          return progs.length && resto > 0 ? `<div class="row"><span>Sin fecha de cobro</span><span class="amt">${$$(resto)}</span></div>` : '';
-        })()}
+        ${cobro ? sinFechaCobro(a, s, progs) : ''}
         ${(() => { // Una acción principal por tarjeta; conciliar y editar quedan discretas.
           const q2 = `<button class="small quiet" data-a="conciliar" data-id="${a.id}" aria-label="Conciliar ${esc(a.name)}">Conciliar</button><button class="small quiet" data-a="editarCuenta" data-id="${a.id}" aria-label="Editar ${esc(a.name)}">Editar</button>`;
           if (a.type === 'inversion') return `<div class="actions" style="margin-top:10px"><button class="small ghost" data-a="invDepositar" data-id="${a.id}">Depositar</button><button class="small ghost" data-a="invComprar" data-id="${a.id}">Comprar</button></div>
@@ -1752,6 +1777,7 @@ const ACC = {
   },
   verMeses: ({ id }) => verMeses(acc(id)),
   nuevoPagoDeuda: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', to: id, from: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*TDC$/i, '') + ' · ' }),
+  programarPrestamo: ({ id, m }) => { const t = S.txs.find(x => x.id === id); if (!t) return; formProg(null, { kind: 'transfer', freq: 'unico', from: t.to, to: t.from, amount: Number(m), start: HOY(), name: acc(t.to).name.replace(/\s*me debe$/i, '') + ' · ' + (t.note || 'Préstamo').replace(/^Préstamo · .*$/, 'Préstamo') }); },
   nuevoCobro: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', from: id, to: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*me debe$/i, '') + ' · ' }),
   editarProg: ({ id }) => formProg(S.schedules.find(s => s.id === id)),
   guardarAjustes: () => intentar(() => {

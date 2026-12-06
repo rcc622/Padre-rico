@@ -469,7 +469,21 @@ export function rendimientoCuenta(S, accId) {
   const base = a?.aportado != null ? a.aportado : ap;
   const neto = txs.filter(t => t.kind === 'transfer' && t.from !== t.to && (t.to === accId || t.from === accId)).reduce((x, t) => x + (t.to === accId ? t.amount : -t.amount), 0);
   const ganado = pasivo + (a?.aportado != null ? ap - a.aportado : 0), aportado = base + neto;
-  return { ganado, aportado: a?.aportado != null ? aportado : null, pct: aportado > 0 ? ganado / aportado * 100 : 0 };
+  // Con tasa anual (a.tasa, %): lo que genera el saldo de hoy al día y al mes (interés simple, estimado).
+  const tasa = a?.tasa > 0 ? a.tasa : null, sal = saldo(S, accId);
+  return { ganado, aportado: a?.aportado != null ? aportado : null, pct: aportado > 0 ? ganado / aportado * 100 : 0,
+    tasa, diario: tasa ? Math.round(sal * tasa / 100 / 365) : 0, mensual: tasa ? Math.round(sal * tasa / 100 / 12) : 0 };
+}
+// Dividendos de una cuenta de inversión: ingresos pasivos que entraron a ella; posRef = la acción que los pagó.
+export function dividendos(S, accId) {
+  const por = {};
+  let total = 0, sinAsignar = 0;
+  for (const t of S.txs) {
+    if (t.hist || t.kind !== 'ingreso' || t.incomeType !== 'pasivo' || t.to !== accId) continue;
+    total += t.amount;
+    if (t.posRef && S.envelopes.some(e => e.id === t.posRef)) por[t.posRef] = (por[t.posRef] ?? 0) + t.amount; else sinAsignar += t.amount;
+  }
+  return { total, por, sinAsignar };
 }
 // La última conciliación de una cuenta y el ajuste que creó (conciliaciones viejas no guardaban
 // ajusteId: se reconoce por cuenta, fecha, dirección y monto).

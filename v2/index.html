@@ -155,6 +155,18 @@ button.row.fila{border-top:1px solid var(--line)}
 .cob-g.venc{background:var(--terra-l)}.cob-g.venc,.cob-g.venc b{color:var(--terra)}
 .row.cob{min-height:52px;border-top:0}
 .row.cob+.row.cob{border-top:1px solid var(--line)}
+.rinde{margin:10px 0 4px;padding:12px 14px;border-radius:var(--r-s);background:var(--sage-l)}
+.rinde-h{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;font-weight:600;color:var(--sage-d)}
+.rinde-h>span:first-child{display:inline-flex;align-items:center;gap:6px}
+.rinde-h .pill{background:#fff;color:var(--sage-d)}
+.rinde-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:6px;margin-top:10px}
+.rinde-g>div{background:#fff;border-radius:10px;padding:8px;min-width:0}
+.rinde-g span{display:block;font-size:12px;color:var(--txt2)}
+.rinde-g b{display:block;font-size:15px;line-height:1.3;letter-spacing:-.01em;overflow-wrap:anywhere}
+.rinde p{margin-top:8px;font-size:13px;line-height:1.4;color:var(--txt2)}
+.rinde .lnk{background:none;border:0;padding:0;min-height:0;font:inherit;color:var(--sage);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.rinde-cta{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;margin:8px 0 0;padding:8px 12px;border:1px dashed var(--border);border-radius:var(--r-s);background:none;color:var(--sage);font:500 14px/1.3 var(--sans);text-align:left;cursor:pointer}
+.rinde-cta span{flex:1}
 .desg-aviso{margin:10px 0 0;font-size:14px}
 .tipo-pago{margin:6px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .row.desg .desg-sub{font-weight:400;font-size:13px}
@@ -331,7 +343,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=71';
+import * as C from './core.js?v=72';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -980,7 +992,7 @@ function formMov(tx = null, pre = {}) {
     let h = monto;
     if (tipo === 'gasto') h += nota + sel('c', 'Categoría', opcCats, v.cat) + camposNuevaCat() + sel('fr', 'Pagado con', opcPago, v.from) + `<div id="cj"></div>`;
     if (tipo === 'ingreso') h += `<label for="it">Tipo de ingreso</label><select id="it">${Object.entries(C.INCOME_TYPES).map(([k, n]) => `<option value="${k}" ${k === v.incomeType ? 'selected' : ''}>${n}</option>`).join('')}</select>
-      <p class="muted">¿Te regresaron dinero que prestaste, un préstamo o un reembolso? Usa "Mover / pagar" o "Reembolso": no es ingreso.</p>` + sel('to', 'Entra a', s => opcCuentas(s, noLiab), v.to);
+      <p class="muted">¿Te regresaron dinero que prestaste, un préstamo o un reembolso? Usa "Mover / pagar" o "Reembolso": no es ingreso.</p>` + sel('to', 'Entra a', s => opcCuentas(s, noLiab), v.to) + `<div id="ipw"></div>`;
     if (tipo === 'transfer') h += sel('fr', 'Sale de', s => opcCuentas(s), v.from) + `<div id="cj"></div>` + sel('to', 'Entra a', s => opcCuentas(s), v.to) + `<div id="cj2"></div>
       <p class="muted">Ejemplos: pagar la tarjeta (Nómina → Tarjeta), apartar ahorro (Nómina → Ahorro), recibir un préstamo (Préstamo → Nómina), prestarle a alguien (Nómina → Alguien me debe).</p>`;
     if (tipo === 'reembolso') h += sel('to', 'Te lo regresan a', s => opcCuentas(s), v.to) + sel('c', 'Categoría del gasto original', opcCats, v.cat, false);
@@ -1007,6 +1019,11 @@ function formMov(tx = null, pre = {}) {
         $('#mz', d).addEventListener('change', ver); $('#m', d).addEventListener('input', ver);
       }
       if ($('#cj2', d)) $('#cj2', d).innerHTML = cajitas('et', $('#to', d)?.value, v.envTo, 'A la cajita');
+      // Dividendo: a qué acción se lo atribuyes (solo informativo; el dinero entra al efectivo sin invertir).
+      if ($('#ipw', d)) {
+        const envs = acc($('#to', d)?.value)?.type === 'inversion' ? S.envelopes.filter(e => e.accountId === $('#to', d).value && !e.archivada) : [];
+        $('#ipw', d).innerHTML = envs.length ? `<label for="ipos">¿Qué acción lo pagó? <span class="muted">(dividendo)</span></label><select id="ipos"><option value="">Sin asignar</option>${envs.map(e => `<option value="${e.id}" ${e.id === v.posRef ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select><p class="muted">Entra a tu efectivo sin invertir; aquí solo anotas de qué acción vino.</p>` : '';
+      }
       // Compra o venta de una posición: número de acciones (opcional).
       if ($('#cj2', d) && [acc($('#fr', d)?.value), acc($('#to', d)?.value)].some(a => a?.type === 'inversion') && S.envelopes.some(e => [$('#fr', d)?.value, $('#to', d)?.value].includes(e.accountId)))
         $('#cj2', d).insertAdjacentHTML('beforeend', `<label for="acn">Acciones (opcional, si compraste o vendiste)</label><input id="acn" inputmode="decimal" value="${v.acciones ?? ''}" placeholder="0.25">`);
@@ -1075,7 +1092,7 @@ function formMov(tx = null, pre = {}) {
         set(C.compraTarjetaMeses(B, { tdc: t.from, total: amount, cuotas: n, from: cuentaPago(t.from), cat: t.cat, fecha: date, note: t.note, envFrom: t.envFrom }), `Compra a ${n} meses: ${n} pagos de ${$$(Math.ceil(amount / n))}`);
         return d.close();
       }
-      if (tipo === 'ingreso') Object.assign(t, { incomeType: val('it'), to: val('to') });
+      if (tipo === 'ingreso') { Object.assign(t, { incomeType: val('it'), to: val('to') }); const pr = val('ipos'); if (pr) t.posRef = pr; else if (tx?.posRef) t.posRef = null; }
       if (tipo === 'transfer') {
         Object.assign(t, { from: val('fr'), to: val('to'), envFrom: val('ef'), envTo: val('et') });
         const an = val('acn');
@@ -1186,15 +1203,29 @@ function verHoras() {
 
 // ---------- inversiones ----------
 const fAcc = n => (+n.toFixed(6)).toLocaleString('es-MX', { maximumFractionDigits: 6 });
+// Rendimiento de una cuenta de ahorro: lo ganado y, con tasa, cuánto genera al día y al mes.
+function panelRinde(a) {
+  if (!a.rinde) return `<button class="rinde-cta" data-a="editarCuenta" data-id="${a.id}">${lu('piggy-bank', 16)}<span>¿Genera intereses? Actívalo para ver cuánto ganas</span>${lu('chevron-right', 16)}</button>`;
+  const r = C.rendimientoCuenta(S, a.id);
+  const st = (l, v, cls = '') => `<div><span>${l}</span><b class="${cls}">${v}</b></div>`;
+  return `<section class="rinde" aria-label="Rendimiento de ${esc(a.name)}">
+    <div class="rinde-h"><span>${lu('trending-up', 16)} Rendimiento</span>${r.tasa ? `<span class="pill">${String(r.tasa).replace('.', '.')}% anual</span>` : ''}</div>
+    <div class="rinde-g">${st('Ganado', `+${$$(r.ganado)}`, 'pos')}${r.tasa ? st('Al día', `≈ ${$$(r.diario)}`) + st('Al mes', `≈ ${$$(r.mensual)}`) : ''}</div>
+    <p>${r.aportado != null ? `Sobre ${$$(r.aportado)} que pusiste · ${r.pct.toFixed(1)}% ganado` : 'Desde que la registraste en la app'}${r.tasa ? '' : ` · <button class="lnk" data-a="editarCuenta" data-id="${a.id}">agrega la tasa</button> para ver cuánto ganas al día`}</p>
+  </section>`;
+}
 function filasInversion(a, envs) {
-  const libre = C.saldoLibre(S, a.id);
-  return `<div class="row"><span>Efectivo sin invertir<br><span class="muted">listo para comprar acciones</span></span><b>${$$(libre)}</b></div>`
+  const libre = C.saldoLibre(S, a.id), dv = C.dividendos(S, a.id);
+  return (dv.total ? `<section class="rinde" aria-label="Dividendos de ${esc(a.name)}"><div class="rinde-h"><span>${lu('trending-up', 16)} Dividendos cobrados</span><b class="pos">+${$$(dv.total)}</b></div>
+      <p>${dv.sinAsignar ? `${$$(dv.sinAsignar)} sin asignar a una acción: asígnalo tocándolo en Movimientos.` : 'Reinviértelos con Comprar.'}</p></section>` : '')
+    + `<div class="row"><span>Efectivo sin invertir<br><span class="muted">listo para comprar acciones</span></span><b>${$$(libre)}</b></div>`
     + envs.map(e => {
       const p = C.posicion(S, e.id);
       const nAcc = p.acciones ? `${fAcc(p.acciones)} ${p.acciones === 1 ? 'acción' : 'acciones'}` : 'sin # de acciones';
       const conGan = p.valuado && p.invertido;
       const gan = conGan ? `<span class="${p.ganancia >= 0 ? 'pos' : 'neg'}">${$$(p.ganancia, { signo: true })} (${(p.ganancia / p.invertido * 100).toFixed(1)}%)</span>` : '';
-      return `<div class="row"><button class="fila" data-a="invPos" data-id="${e.id}" aria-label="Ver ${esc(e.name)}: comprar, vender o actualizar valor">${dos(`<b>${esc(e.name)}</b>`, $$(p.valor), conGan ? nAcc : `${nAcc} · invertiste ${$$(p.invertido)}`, gan)}${lu('chevron-right', 18)}</button></div>`;
+      const div = dv.por[e.id] ? ` · dividendos +${$$(dv.por[e.id])}` : '';
+      return `<div class="row"><button class="fila" data-a="invPos" data-id="${e.id}" aria-label="Ver ${esc(e.name)}: comprar, vender o actualizar valor">${dos(`<b>${esc(e.name)}</b>`, $$(p.valor), (conGan ? nAcc : `${nAcc} · invertiste ${$$(p.invertido)}`) + div, gan)}${lu('chevron-right', 18)}</button></div>`;
     }).join('');
 }
 // Una posición: sus números y lo que se puede hacer con ella.
@@ -1204,6 +1235,7 @@ function verPosicion(e) {
     <div class="row"><span>Valor actual</span><b class="mid">${$$(p.valor)}</b></div>
     <div class="row"><span>Invertiste</span><span class="amt">${$$(p.invertido)}</span></div>
     <div class="row"><span>Acciones</span><span class="amt">${p.acciones ? fAcc(p.acciones) : 'sin anotar'}</span></div>
+    ${(dvp => dvp ? `<div class="row"><span>Dividendos cobrados</span><span class="amt pos">+${$$(dvp)}</span></div>` : '')(C.dividendos(S, a.id).por[e.id] ?? 0)}
     ${p.valuado && p.invertido ? `<div class="row"><span>${p.ganancia >= 0 ? 'Ganancia' : 'Pérdida'}</span><span class="amt ${p.ganancia >= 0 ? 'pos' : 'neg'}">${$$(p.ganancia, { signo: true })} (${(p.ganancia / p.invertido * 100).toFixed(1)}%)</span></div>` : ''}
     <div class="actions">${p.valor > 0 ? `<button type="button" class="ghost" id="pv">Vender</button>` : ''}<button type="button" id="pc">Comprar más</button></div>
     <div class="actions acts2"><button type="button" class="quiet" id="pval">Actualizar valor</button><button type="button" class="quiet" data-cerrar>Cerrar</button></div>`);
@@ -1361,9 +1393,9 @@ function vCuentas() {
       const rec = C.cerradoHasta(S, a.id);
       let sinProg = [];
       return `<div class="card">
-        <div class="row"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(C.ACC_TYPES[a.type])}${a.rinde ? ' · genera intereses' : ''}${cobro ? '' : ` · ${rec ? `conciliada al ${fCorta(rec)}` : 'sin conciliar'}`}</span></div><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
+        <div class="row"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(C.ACC_TYPES[a.type])}${cobro ? '' : ` · ${rec ? `conciliada al ${fCorta(rec)}` : 'sin conciliar'}`}</span></div><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
         ${a.type === 'tdc' ? splitTDC(a, s) : ''}
-        ${a.rinde && a.type === 'ahorro' ? (r => `<div class="row"><div><span>Intereses ganados</span><br><span class="muted">${r.aportado != null ? `sobre ${$$(r.aportado)} que pusiste · ${r.pct.toFixed(1)}%` : 'desde que la registraste'}</span></div><b class="pos">+${$$(r.ganado)}</b></div>`)(C.rendimientoCuenta(S, a.id)) : ''}
+        ${a.type === 'ahorro' ? panelRinde(a) : ''}
         ${a.type === 'inversion' ? filasInversion(a, envs) : ''}
         ${a.type !== 'inversion' && envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><button class="fila" data-a="cajita" data-id="${e.id}" aria-label="${esc(e.name)}: mover dinero o editar">${dos(`${lu('coins')} ${esc(e.name)}`, $$(C.saldoCajita(S, e.id)), e.meta ? `meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}` : '')}${lu('chevron-right', 18)}</button></div>`).join('') : ''}
         ${(() => { sinProg = C.comprasSinProgramar(S, a.id, HOY()); return ''; })()}
@@ -1504,7 +1536,8 @@ function formCuenta(a = null, pre = {}) {
     ${cerrada ? `<p class="muted" style="margin-top:8px">El saldo inicial ya no se puede cambiar porque la cuenta está conciliada. Corrige con Conciliar.</p>` : `<label for="cs" id="csl"></label><input id="cs" inputmode="decimal" placeholder="0.00" value="${siTxt}"><label for="cf">Fecha del saldo</label><input id="cf" type="date" value="${si?.fecha ?? ($('#fIni')?.value || S.settings.inicio || HOY())}">`}
     <div id="ctdc"><div class="grid2"><div><label for="cl">Límite</label><input id="cl" inputmode="decimal" value="${v.limit ? v.limit / 100 : ''}"></div><div><label for="cc">Día de corte</label><input id="cc" type="number" min="1" max="31" value="${v.corteDay ?? 30}"></div></div><label for="cd">Día límite de pago</label><input id="cd" type="number" min="1" max="31" value="${v.dueDay ?? 10}"></div>
     <label class="chk" id="crw"><input type="checkbox" id="crinde" ${v.rinde ? 'checked' : ''}><span>Genera intereses o rendimientos<br><small class="muted">Al conciliar, lo que crezca cuenta como ingreso pasivo</small></span></label>
-    <div id="capw"><label for="cap">¿Cuánto habías puesto tú al registrarla? <span class="muted">(opcional)</span></label><input id="cap" inputmode="decimal" placeholder="Para calcular lo que llevas ganado" value="${v.aportado != null ? (v.aportado / 100).toFixed(2) : ''}"></div>
+    <div id="capw"><div class="grid2"><div><label for="ctasa">Tasa anual (%)</label><input id="ctasa" inputmode="decimal" placeholder="13" value="${v.tasa ?? ''}"></div><div><label for="cap">Tú pusiste <span class="muted">(opcional)</span></label><input id="cap" inputmode="decimal" placeholder="0.00" value="${v.aportado != null ? (v.aportado / 100).toFixed(2) : ''}"></div></div>
+      <p class="muted">Con la tasa ves cuánto ganas al día y al mes. "Tú pusiste" es lo que habías depositado al registrar la cuenta (sin intereses), para saber cuánto llevas ganado.</p></div>
     <p class="err" id="err" role="alert"></p>
     <div class="actions">${a ? (soloApertura ? '<button type="button" class="danger" id="cdel">Eliminar</button>' : '<button type="button" class="danger" id="arch">Archivar</button>') : ''}<button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Guardar</button></div></form>`);
   $('#cdel', d)?.addEventListener('click', () => { if (confirm(`¿Eliminar ${a.name}?`)) intentar(() => { set(C.borrarCuenta(S, a.id), 'Cuenta eliminada'); d.close(); }, $('#err', d)); });
@@ -1522,7 +1555,9 @@ function formCuenta(a = null, pre = {}) {
     intentar(() => {
       const tipo = $('#ct', d).value;
       const extra = tipo === 'tdc' ? { limit: C.toCents($('#cl', d).value) || null, corteDay: Number($('#cc', d).value) || 30, dueDay: Number($('#cd', d).value) || 10 }
-        : ['ahorro', 'inversion'].includes(tipo) ? { rinde: $('#crinde', d).checked, aportado: tipo === 'ahorro' && $('#crinde', d).checked && $('#cap', d).value.trim() ? C.toCents($('#cap', d).value) : null } : {};
+        : ['ahorro', 'inversion'].includes(tipo) ? { rinde: $('#crinde', d).checked, aportado: tipo === 'ahorro' && $('#crinde', d).checked && $('#cap', d).value.trim() ? C.toCents($('#cap', d).value) : null,
+          tasa: tipo === 'ahorro' && $('#crinde', d).checked && $('#ctasa', d).value.trim() ? Number($('#ctasa', d).value.replace(',', '.').replace('%', '')) : null } : {};
+      if (extra.tasa != null && !(extra.tasa > 0 && extra.tasa < 100)) throw new Error('La tasa anual va de 0 a 100 %.');
       if (Number.isNaN(extra.aportado)) throw new Error('Monto aportado inválido.');
       const raw = $('#cs', d)?.value.trim() ?? '';
       const saldoInicial = raw ? C.toCents(raw) : 0;

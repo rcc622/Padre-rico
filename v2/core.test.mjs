@@ -974,3 +974,19 @@ test('rendimientoCuenta: intereses ganados contra lo que pusiste', () => {
   assert.equal(C.rendimientoCuenta(S, aho).ganado, 1229000 - 977471 - 250000);
   assert.equal(C.rendimientoCuenta(S, aho).aportado, null);
 });
+
+test('rendimiento por día/mes con tasa y dividendos por acción', () => {
+  let S = C.nuevoEstado();
+  S = C.agregarCuenta(S, { name: 'Revolut', type: 'ahorro', saldoInicial: 2520266, fecha: '2026-11-29', rinde: true, tasa: 13, aportado: 2500000 });
+  S = C.agregarCuenta(S, { name: 'IBKR', type: 'inversion', saldoInicial: 10000, fecha: '2026-11-29' });
+  const [rv, ib] = S.accounts.map(a => a.id);
+  const r = C.rendimientoCuenta(S, rv);
+  assert.equal(r.ganado, 20266); assert.equal(r.diario, Math.round(2520266 * 0.13 / 365)); assert.equal(r.mensual, Math.round(2520266 * 0.13 / 12));
+  S = C.agregarCajita(S, { name: 'SCHD', accountId: ib });
+  const e = S.envelopes[0].id;
+  S = C.agregar(S, { kind: 'ingreso', incomeType: 'pasivo', to: ib, amount: 90, date: '2026-12-05' });
+  S = C.agregar(S, { kind: 'ingreso', incomeType: 'pasivo', to: ib, amount: 20, date: '2026-12-06', posRef: e });
+  const dv = C.dividendos(S, ib);
+  assert.deepEqual(dv, { total: 110, por: { [e]: 20 }, sinAsignar: 90 });
+  assert.equal(C.saldoLibre(S, ib), 10110);
+});

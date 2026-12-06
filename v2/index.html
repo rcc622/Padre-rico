@@ -326,7 +326,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=66';
+import * as C from './core.js?v=67';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -721,7 +721,16 @@ function metaAhorro(q, r = C.reporteQuincena(S, q)) {
 // Lo que falta apartar HOY: el % sobre lo que ya te cayó, menos lo ya apartado.
 // Puntaje Padre Rico: 70+ verde, 40+ azul, menos rojo (igual que la v1).
 // Renglón de un programado (pago o cobro) en la tarjeta de una cuenta.
-function filaProg(a, g, ps, cobro) { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<div class="row"><button class="fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}">${dos(esc(g.name.split(' · ').pop()), $$(fin ? totProg(a, g, ps) : g.amount), `${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`} · próximo ${fCorta(ps[0].fecha)}`)}</button><button class="small ${cobro ? 'quiet' : 'ghost'}" data-a="registrarProg" data-id="${g.id}" data-f="${ps[0].fecha}" aria-label="${cobro ? 'Registrar cobro de' : 'Registrar pago de'} ${esc(g.name)}">${cobro ? 'Cobrar' : 'Pagar'}</button></div>`; }
+function filaProg(a, g, ps, cobro, sinFecha = false) { const fin = g.freq === 'unico' || g.count || g.end, n = ps.length, u = cobro ? 'cobro' : 'pago'; return `<div class="row"><button class="fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}">${dos(esc(g.name.split(' · ').pop()), $$(fin ? totProg(a, g, ps) : g.amount), `${fin ? (n > 1 ? `faltan ${n} ${u}s de ${$$(g.amount)}` : g.freq === 'unico' ? `${u} único` : `falta 1 ${u}`) : `${$$(g.amount)} cada vez`}${sinFecha ? '' : ` · próximo ${fCorta(ps[0].fecha)}`}`)}</button><button class="small ${cobro ? 'quiet' : 'ghost'}" data-a="registrarProg" data-id="${g.id}" data-f="${ps[0].fecha}" aria-label="${cobro ? 'Registrar cobro de' : 'Registrar pago de'} ${esc(g.name)}">${cobro ? 'Cobrar' : 'Pagar'}</button></div>`; }
+// "Te deben": cobros agrupados por la fecha del próximo cobro (vencidos primero), con lo que toca cobrar ese día.
+function cobrosPorFecha(a, progs) {
+  const grupos = progs.reduce((m, x) => ((m[x.ps[0].fecha] ??= []).push(x), m), {});
+  return Object.entries(grupos).sort(([f1], [f2]) => f1.localeCompare(f2)).map(([f, xs]) => {
+    const tot = xs.reduce((t, { ps }) => t + ps[0].monto, 0), venc = f < HOY();
+    return `<div class="row desg"><span class="muted"${venc ? ' style="color:var(--terra)"' : ''}>${venc ? `Vencido · ${fCorta(f)}` : `Cobrar el ${fCorta(f)}`}</span><span class="muted desg-sub">${$$(tot)}</span></div>`
+      + xs.map(({ s: g, ps }) => filaProg(a, g, ps, true, true)).join('');
+  }).join('');
+}
 // "Te deben": lo que la persona debe y no tiene cobro programado (p. ej. un "Le presté" suelto).
 // Se explica con sus préstamos más recientes hasta cubrir la diferencia; lo que sobra viene de antes.
 function sinFechaCobro(a, s, progs) {
@@ -1346,8 +1355,8 @@ function vCuentas() {
         ${a.type !== 'inversion' && envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><button class="fila" data-a="cajita" data-id="${e.id}" aria-label="${esc(e.name)}: mover dinero o editar">${dos(`${lu('coins')} ${esc(e.name)}`, $$(C.saldoCajita(S, e.id)), e.meta ? `meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}` : '')}${lu('chevron-right', 18)}</button></div>`).join('') : ''}
         ${(() => { sinProg = C.comprasSinProgramar(S, a.id, HOY()); return ''; })()}
         ${a.type === 'tdc' ? desgloseTDC(a, progs, sinProg) : `
-        ${progs.length ? `<div class="row desg"><span class="muted">${cobro ? 'Con fecha de cobro' : 'Desglose'}</span></div>` : ''}
-        ${progs.map(({ s: g, ps }) => filaProg(a, g, ps, cobro)).join('')}`}
+        ${cobro ? cobrosPorFecha(a, progs) : `${progs.length ? `<div class="row desg"><span class="muted">Desglose</span></div>` : ''}
+        ${progs.map(({ s: g, ps }) => filaProg(a, g, ps, cobro)).join('')}`}`}
         ${cobro ? sinFechaCobro(a, s, progs) : ''}
         ${(() => { // Una acción principal por tarjeta; conciliar y editar quedan discretas.
           const q2 = `<button class="small quiet" data-a="conciliar" data-id="${a.id}" aria-label="Conciliar ${esc(a.name)}">Conciliar</button><button class="small quiet" data-a="editarCuenta" data-id="${a.id}" aria-label="Editar ${esc(a.name)}">Editar</button>`;

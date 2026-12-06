@@ -326,7 +326,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=65';
+import * as C from './core.js?v=66';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -727,7 +727,7 @@ function filaProg(a, g, ps, cobro) { const fin = g.freq === 'unico' || g.count |
 function sinFechaCobro(a, s, progs) {
   const prog = progs.reduce((t, { s: g, ps }) => t + (g.freq === 'unico' || g.count || g.end ? totProg(a, g, ps) : 0), 0);
   const resto = s - prog;
-  if (resto < 0 && progs.length) return `<p class="muted desg-aviso">Lo programado suma ${$$(-resto)} más de lo que te debe. Revisa si ya te pagó algo sin registrarlo.</p>`;
+  if (resto < 0 && progs.length) return `<p class="muted desg-aviso">${lu('alert')} Hay ${$$(-resto)} programados que no están en lo que te debe: o ya te pagó algo sin registrarlo, o es un cobro que se programó sin registrar el préstamo.</p>`;
   if (resto <= 0) return '';
   let falta = resto;
   const filas = S.txs.filter(t => t.kind === 'transfer' && t.to === a.id).sort((x, y) => y.date.localeCompare(x.date)).flatMap(t => {
@@ -736,7 +736,7 @@ function sinFechaCobro(a, s, progs) {
     return [`<div class="row"><button class="fila" data-a="verTx" data-id="${t.id}" aria-label="Editar ${esc(t.note || 'préstamo')}">${dos(esc(t.note || 'Préstamo'), $$(m), `le prestaste ${fCorta(t.date)}${m < t.amount ? ` · faltan ${$$(m)} de ${$$(t.amount)}` : ''}`)}</button><button class="small quiet" data-a="programarPrestamo" data-id="${t.id}" data-m="${m}" aria-label="Programar el cobro de ${esc(t.note || 'este préstamo')}">Programar</button></div>`];
   });
   if (falta > 0) filas.push(`<div class="row">${dos('Saldo anterior', $$(falta), 'lo que ya te debía al empezar')}</div>`);
-  return `<div class="row desg"><span class="muted">Sin fecha de cobro</span><span class="muted desg-sub">${$$(resto)}</span></div>${filas.join('')}`;
+  return `<div class="row desg"><span class="muted">Sin fecha de cobro</span></div>${filas.join('')}`;
 }
 // Debajo del saldo de una tarjeta: cuánto de lo que debes es a meses y cuánto de contado (barra + leyenda).
 function splitTDC(a, s) {
@@ -908,7 +908,7 @@ const TIPOS = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['cobro', 'Cobranza']
 const mias = a => !C.esPasivo(a) && a.type !== 'porCobrar';
 function camposCobro(v) {
   const gente = cuentasActivas(a => a.type === 'porCobrar');
-  return `<label for="cq">¿Qué pasó?</label><select id="cq"><option value="pago">Me pagó (entra dinero)</option><option value="presto">Le presté o pagué algo por esa persona</option></select>
+  return `<label for="cq">¿Qué pasó?</label><select id="cq"><option value="pago">Me pagó (entra dinero)</option><option value="presto" ${v.q === 'presto' ? 'selected' : ''}>Le presté o pagué algo por esa persona</option></select>
     <label for="cp">Persona</label><select id="cp">${gente.map(a => `<option value="${a.id}" ${a.id === v.from ? 'selected' : ''}>${esc(a.name)} · debe ${$$(C.saldo(S, a.id))}</option>`).join('')}<option value="__nueva">+ Persona nueva…</option></select>
     <div id="cpn" class="${gente.length ? 'hide' : ''}"><label for="cpnn">Nombre</label><input id="cpnn" maxlength="60" placeholder="Ej. Viri"></div>
     <div id="cprog"></div>
@@ -1340,21 +1340,21 @@ function vCuentas() {
       const rec = C.cerradoHasta(S, a.id);
       let sinProg = [];
       return `<div class="card">
-        <div class="row"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(C.ACC_TYPES[a.type])} · ${rec ? `conciliada al ${fCorta(rec)}` : 'sin conciliar'}</span></div><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
+        <div class="row"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(C.ACC_TYPES[a.type])}${cobro ? '' : ` · ${rec ? `conciliada al ${fCorta(rec)}` : 'sin conciliar'}`}</span></div><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
         ${a.type === 'tdc' ? splitTDC(a, s) : ''}
         ${a.type === 'inversion' ? filasInversion(a, envs) : ''}
         ${a.type !== 'inversion' && envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><button class="fila" data-a="cajita" data-id="${e.id}" aria-label="${esc(e.name)}: mover dinero o editar">${dos(`${lu('coins')} ${esc(e.name)}`, $$(C.saldoCajita(S, e.id)), e.meta ? `meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}` : '')}${lu('chevron-right', 18)}</button></div>`).join('') : ''}
         ${(() => { sinProg = C.comprasSinProgramar(S, a.id, HOY()); return ''; })()}
         ${a.type === 'tdc' ? desgloseTDC(a, progs, sinProg) : `
-        ${progs.length ? `<div class="row desg"><span class="muted">${cobro ? 'Con fecha de cobro' : 'Desglose'}</span>${cobro ? `<span class="muted desg-sub">${$$(progs.reduce((t, { s: g, ps }) => t + (g.freq === 'unico' || g.count || g.end ? totProg(a, g, ps) : 0), 0))}</span>` : ''}</div>` : ''}
+        ${progs.length ? `<div class="row desg"><span class="muted">${cobro ? 'Con fecha de cobro' : 'Desglose'}</span></div>` : ''}
         ${progs.map(({ s: g, ps }) => filaProg(a, g, ps, cobro)).join('')}`}
         ${cobro ? sinFechaCobro(a, s, progs) : ''}
         ${(() => { // Una acción principal por tarjeta; conciliar y editar quedan discretas.
           const q2 = `<button class="small quiet" data-a="conciliar" data-id="${a.id}" aria-label="Conciliar ${esc(a.name)}">Conciliar</button><button class="small quiet" data-a="editarCuenta" data-id="${a.id}" aria-label="Editar ${esc(a.name)}">Editar</button>`;
           if (a.type === 'inversion') return `<div class="actions" style="margin-top:10px"><button class="small ghost" data-a="invDepositar" data-id="${a.id}">Depositar</button><button class="small ghost" data-a="invComprar" data-id="${a.id}">Comprar</button></div>
             <div class="actions acts2">${envs.length ? `<button class="small quiet" data-a="invValor" data-id="${a.id}">Actualizar valor</button>` : ''}${q2}</div>`;
-          const pr = cobro ? `<button class="small ghost" data-a="nuevoCobro" data-id="${a.id}" aria-label="Programar un cobro de ${esc(a.name)}">${lu('plus')} Cobro</button>` : C.esPasivo(a) ? `<button class="small ghost" data-a="movDeuda" data-id="${a.id}" aria-label="Nuevo movimiento en ${esc(a.name)}: compra o pago">${lu('plus')} Movimiento</button>` : `<button class="small ghost" data-a="nuevaCajita" data-id="${a.id}" aria-label="Nueva cajita en ${esc(a.name)}">${lu('plus')} Cajita</button>`;
-          return `<div class="actions" style="margin-top:10px">${pr}${q2}</div>`;
+          const pr = cobro ? `<button class="small ghost" data-a="prestamo" data-id="${a.id}" aria-label="Programar un cobro de ${esc(a.name)}">${lu('plus')} Cobro</button>` : C.esPasivo(a) ? `<button class="small ghost" data-a="movDeuda" data-id="${a.id}" aria-label="Nuevo movimiento en ${esc(a.name)}: compra o pago">${lu('plus')} Movimiento</button>` : `<button class="small ghost" data-a="nuevaCajita" data-id="${a.id}" aria-label="Nueva cajita en ${esc(a.name)}">${lu('plus')} Cajita</button>`;
+          return `<div class="actions" style="margin-top:10px">${pr}${cobro ? `<button class="small quiet" data-a="editarCuenta" data-id="${a.id}" aria-label="Editar ${esc(a.name)}">Editar</button>` : q2}</div>`;
         })()}</div>`;
     }).join('')}`;
   }).join('')}
@@ -1789,6 +1789,7 @@ const ACC = {
   nuevoPagoDeuda: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', to: id, from: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*TDC$/i, '') + ' · ' }),
   forzarAct: (_, el) => { if (!window.prActualizar) return location.reload(); el.disabled = true; el.textContent = 'Actualizando…'; window.prActualizar(); },
   programarPrestamo: ({ id, m }) => { const t = S.txs.find(x => x.id === id); if (!t) return; formProg(null, { kind: 'transfer', freq: 'unico', from: t.to, to: t.from, amount: Number(m), start: HOY(), name: acc(t.to).name.replace(/\s*me debe$/i, '') + ' · ' + (t.note || 'Préstamo').replace(/^Préstamo · .*$/, 'Préstamo') }); },
+  prestamo: ({ id }) => formMov(null, { kind: 'cobro', q: 'presto', from: id }),
   nuevoCobro: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', from: id, to: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*me debe$/i, '') + ' · ' }),
   editarProg: ({ id }) => formProg(S.schedules.find(s => s.id === id)),
   guardarAjustes: () => intentar(() => {

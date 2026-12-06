@@ -941,3 +941,21 @@ test('camino a Padre Rico: niveles en orden y ahorro sugerido', () => {
   c = C.camino(S, '2026-12-10');
   assert.equal(c.nivel, 4); assert.equal(c.siguiente, null); assert.equal(c.sugerido, null);
 });
+
+test('conciliar con rendimiento: lo que sobra es ingreso pasivo y se puede deshacer', () => {
+  let S = C.nuevoEstado();
+  S = C.agregarCuenta(S, { name: 'Cajita', type: 'ahorro', saldoInicial: 1000000, fecha: '2026-11-29', rinde: true });
+  const aho = S.accounts[0].id;
+  assert.equal(S.accounts[0].rinde, true);
+  const r = C.conciliar(S, aho, '2026-12-05', 1001457, '', { rendimiento: true });
+  const t = r.S.txs.at(-1);
+  assert.equal(t.kind, 'ingreso'); assert.equal(t.incomeType, 'pasivo'); assert.equal(t.amount, 1457); assert.equal(t.note, 'Intereses');
+  assert.equal(r.S.recons.at(-1).ajusteId, t.id);
+  assert.equal(C.saldo(r.S, aho), 1001457);
+  assert.ok(C.puntaje(r.S, '2026-12-06').parts.some(p => /pasivo/i.test(JSON.stringify(p))));
+  // Si falta dinero, sigue siendo ajuste.
+  const r2 = C.conciliar(S, aho, '2026-12-05', 999000, '', { rendimiento: true });
+  assert.equal(r2.S.txs.at(-1).kind, 'ajuste');
+  const u = C.deshacerConciliacion(r.S, aho);
+  assert.equal(C.saldo(u, aho), 1000000); assert.equal(u.recons.length, 0);
+});

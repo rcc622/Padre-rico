@@ -331,7 +331,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=69';
+import * as C from './core.js?v=70';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -1360,7 +1360,7 @@ function vCuentas() {
       const rec = C.cerradoHasta(S, a.id);
       let sinProg = [];
       return `<div class="card">
-        <div class="row"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(C.ACC_TYPES[a.type])}${cobro ? '' : ` · ${rec ? `conciliada al ${fCorta(rec)}` : 'sin conciliar'}`}</span></div><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
+        <div class="row"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(C.ACC_TYPES[a.type])}${a.rinde ? ' · genera intereses' : ''}${cobro ? '' : ` · ${rec ? `conciliada al ${fCorta(rec)}` : 'sin conciliar'}`}</span></div><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
         ${a.type === 'tdc' ? splitTDC(a, s) : ''}
         ${a.type === 'inversion' ? filasInversion(a, envs) : ''}
         ${a.type !== 'inversion' && envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><button class="fila" data-a="cajita" data-id="${e.id}" aria-label="${esc(e.name)}: mover dinero o editar">${dos(`${lu('coins')} ${esc(e.name)}`, $$(C.saldoCajita(S, e.id)), e.meta ? `meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}` : '')}${lu('chevron-right', 18)}</button></div>`).join('') : ''}
@@ -1378,7 +1378,7 @@ function vCuentas() {
           const pr = cobro ? `<button class="small ghost" data-a="prestamo" data-id="${a.id}" aria-label="Programar un cobro de ${esc(a.name)}">${lu('plus')} Cobro</button>` : C.esPasivo(a) ? `<button class="small ghost" data-a="movDeuda" data-id="${a.id}" aria-label="Nuevo movimiento en ${esc(a.name)}: compra o pago">${lu('plus')} Movimiento</button>` : `<button class="small ghost" data-a="nuevaCajita" data-id="${a.id}" aria-label="Nueva cajita en ${esc(a.name)}">${lu('plus')} Cajita</button>`;
           return `<div class="actions" style="margin-top:10px">${pr}${cobro ? `<button class="small quiet" data-a="editarCuenta" data-id="${a.id}" aria-label="Editar ${esc(a.name)}">Editar</button>` : q2}</div>`;
         })()}</div>`;
-    }).join('')}`;
+    }).join('')}${tipos.includes('ahorro') ? `<button class="ghost wide" data-a="nuevaCuenta" data-type="ahorro" style="margin-bottom:8px">${lu('plus')} Nueva cuenta de ahorro o inversión</button>` : ''}`;
   }).join('')}
   <button class="ghost wide" data-a="nuevaCuenta">${lu('plus')} Agregar cuenta</button>`;
 }
@@ -1501,12 +1501,14 @@ function formCuenta(a = null, pre = {}) {
     <label for="ct">Tipo</label><select id="ct" ${a ? 'disabled' : ''}>${Object.entries(C.ACC_TYPES).map(([k, n]) => `<option value="${k}" ${k === v.type ? 'selected' : ''}>${n}</option>`).join('')}</select>
     ${cerrada ? `<p class="muted" style="margin-top:8px">El saldo inicial ya no se puede cambiar porque la cuenta está conciliada. Corrige con Conciliar.</p>` : `<label for="cs" id="csl"></label><input id="cs" inputmode="decimal" placeholder="0.00" value="${siTxt}"><label for="cf">Fecha del saldo</label><input id="cf" type="date" value="${si?.fecha ?? ($('#fIni')?.value || S.settings.inicio || HOY())}">`}
     <div id="ctdc"><div class="grid2"><div><label for="cl">Límite</label><input id="cl" inputmode="decimal" value="${v.limit ? v.limit / 100 : ''}"></div><div><label for="cc">Día de corte</label><input id="cc" type="number" min="1" max="31" value="${v.corteDay ?? 30}"></div></div><label for="cd">Día límite de pago</label><input id="cd" type="number" min="1" max="31" value="${v.dueDay ?? 10}"></div>
+    <label class="chk" id="crw"><input type="checkbox" id="crinde" ${v.rinde ? 'checked' : ''}><span>Genera intereses o rendimientos<br><small class="muted">Al conciliar, lo que crezca cuenta como ingreso pasivo</small></span></label>
     <p class="err" id="err" role="alert"></p>
     <div class="actions">${a ? (soloApertura ? '<button type="button" class="danger" id="cdel">Eliminar</button>' : '<button type="button" class="danger" id="arch">Archivar</button>') : ''}<button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Guardar</button></div></form>`);
   $('#cdel', d)?.addEventListener('click', () => { if (confirm(`¿Eliminar ${a.name}?`)) intentar(() => { set(C.borrarCuenta(S, a.id), 'Cuenta eliminada'); d.close(); }, $('#err', d)); });
   const ajusta = () => {
     const t = $('#ct', d).value;
     $('#ctdc', d).classList.toggle('hide', t !== 'tdc');
+    $('#crw', d).classList.toggle('hide', !['ahorro', 'inversion'].includes(t));
     if ($('#csl', d)) $('#csl', d).textContent = C.esPasivo({ type: t }) ? (a ? 'Lo que debías en esa fecha' : 'Lo que debes hoy') : (a ? 'Saldo en esa fecha' : 'Saldo real hoy');
   };
   $('#ct', d).addEventListener('change', ajusta); ajusta();
@@ -1515,7 +1517,8 @@ function formCuenta(a = null, pre = {}) {
     e.preventDefault();
     intentar(() => {
       const tipo = $('#ct', d).value;
-      const extra = tipo === 'tdc' ? { limit: C.toCents($('#cl', d).value) || null, corteDay: Number($('#cc', d).value) || 30, dueDay: Number($('#cd', d).value) || 10 } : {};
+      const extra = tipo === 'tdc' ? { limit: C.toCents($('#cl', d).value) || null, corteDay: Number($('#cc', d).value) || 30, dueDay: Number($('#cd', d).value) || 10 }
+        : ['ahorro', 'inversion'].includes(tipo) ? { rinde: $('#crinde', d).checked } : {};
       const raw = $('#cs', d)?.value.trim() ?? '';
       const saldoInicial = raw ? C.toCents(raw) : 0;
       if (Number.isNaN(saldoInicial)) throw new Error('Saldo inválido.');
@@ -1589,6 +1592,7 @@ function formConciliar(a) {
     <label for="rf">Fecha</label><input id="rf" type="date" value="${HOY()}">
     <label for="rs">${C.esPasivo(a) ? 'Lo que debes según el banco' : 'Saldo real del banco'}</label><input id="rs" inputmode="decimal" required>
     <p class="muted" id="rcalc">La app calcula: ${$$(C.esPasivo(a) ? -calc : calc)}</p>
+    ${['ahorro', 'inversion'].includes(a.type) ? `<label class="chk"><input type="checkbox" id="rrend" ${a.rinde ? 'checked' : ''}><span>Si hay de más, son intereses o rendimientos<br><small class="muted">Se registra como ingreso pasivo (suma a tu puntaje), no como ajuste</small></span></label>` : ''}
     <label for="rn">Nota del ajuste</label><input id="rn" placeholder="Ej. intereses, cargo que no anoté">
     <p class="err" id="err" role="alert"></p>
     <p class="muted">Después de conciliar, lo anterior a esta fecha queda cerrado. Si algo estaba mal, se corrige con un movimiento de hoy.</p>
@@ -1621,8 +1625,9 @@ function formConciliar(a) {
       let real = C.toCents($('#rs', d).value);
       if (Number.isNaN(real)) throw new Error('Escribe el saldo.');
       if (C.esPasivo(a)) real = -real;
-      const r = C.conciliar(S, a.id, $('#rf', d).value, real, $('#rn', d).value.trim());
-      set(r.S, r.diferencia ? `Ajuste de ${$$(r.diferencia, { signo: true })} registrado` : 'Cuadra exacto ✓');
+      const rend = !!$('#rrend', d)?.checked;
+      const r = C.conciliar(S, a.id, $('#rf', d).value, real, $('#rn', d).value.trim(), { rendimiento: rend });
+      set(r.S, rend && r.diferencia > 0 ? `Intereses de ${$$(r.diferencia)} registrados como ingreso pasivo` : r.diferencia ? `Ajuste de ${$$(r.diferencia, { signo: true })} registrado` : 'Cuadra exacto ✓');
       d.close();
     }, $('#err', d));
   });
@@ -1756,7 +1761,7 @@ const ACC = {
   },
   filtroMov: ({ k }) => { filtroMov = k; render(); },
   verTx: ({ id }) => { const t = S.txs.find(x => String(x.id) === id); if (t?.kind === 'apertura' || t?.kind === 'ajuste') return toast('Los saldos iniciales y ajustes se corrigen con otro ajuste, no se editan.'); formMov(t); },
-  nuevaCuenta: ({ name, type }) => formCuenta(null, { name, type }),
+  nuevaCuenta: ({ name, type }) => formCuenta(null, { ...(name ? { name } : {}), ...(type ? { type } : {}) }),
   editarCuenta: ({ id }) => formCuenta(acc(id)),
   conciliar: ({ id }) => formConciliar(acc(id)),
   nuevaCajita: ({ id }) => formCajita(null, id),

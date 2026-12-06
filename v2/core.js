@@ -444,13 +444,15 @@ export function archivarCuenta(S, id) {
 
 // ---------- conciliación ----------
 // Compara el saldo calculado con el real del banco. Si difieren, crea un ajuste visible y cierra la cuenta a esa fecha.
-export function conciliar(S, accId, fecha, saldoReal, nota = '') {
+// rendimiento: si sobra dinero, se registra como ingreso pasivo (intereses) en vez de ajuste.
+export function conciliar(S, accId, fecha, saldoReal, nota = '', { rendimiento = false } = {}) {
   if (!Number.isInteger(saldoReal)) throw new Error('Saldo real inválido.');
   if (fecha <= cerradoHasta(S, accId)) throw new Error('Esa fecha ya está conciliada.');
   const calc = saldo(S, accId, fecha);
   const dif = saldoReal - calc;
   let N = S;
-  if (dif) N = agregar(N, { kind: 'ajuste', date: fecha, amount: Math.abs(dif), [dif > 0 ? 'to' : 'from']: accId, note: nota || 'Ajuste de conciliación' });
+  if (dif > 0 && rendimiento) N = agregar(N, { kind: 'ingreso', incomeType: 'pasivo', date: fecha, amount: dif, to: accId, note: nota || 'Intereses' });
+  else if (dif) N = agregar(N, { kind: 'ajuste', date: fecha, amount: Math.abs(dif), [dif > 0 ? 'to' : 'from']: accId, note: nota || 'Ajuste de conciliación' });
   // Lo de ese día en esta cuenta ya quedó dentro de esta conciliación: deja de ser "posterior al cierre".
   const fijar = t => { if (!(t.trasCierre && t.date === fecha && (t.from === accId || t.to === accId))) return t; const { trasCierre, ...x } = t; return x; };
   N = { ...N, txs: N.txs.map(fijar), recons: [...N.recons, { id: uid(), accountId: accId, date: fecha, saldo: saldoReal, calculado: calc, ajusteId: dif ? N.txs.at(-1).id : null }] };

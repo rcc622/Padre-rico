@@ -331,7 +331,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=68';
+import * as C from './core.js?v=69';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -1373,6 +1373,8 @@ function vCuentas() {
           const q2 = `<button class="small quiet" data-a="conciliar" data-id="${a.id}" aria-label="Conciliar ${esc(a.name)}">Conciliar</button><button class="small quiet" data-a="editarCuenta" data-id="${a.id}" aria-label="Editar ${esc(a.name)}">Editar</button>`;
           if (a.type === 'inversion') return `<div class="actions" style="margin-top:10px"><button class="small ghost" data-a="invDepositar" data-id="${a.id}">Depositar</button><button class="small ghost" data-a="invComprar" data-id="${a.id}">Comprar</button></div>
             <div class="actions acts2">${envs.length ? `<button class="small quiet" data-a="invValor" data-id="${a.id}">Actualizar valor</button>` : ''}${q2}</div>`;
+          if (a.type === 'ahorro') return `<div class="actions" style="margin-top:10px"><button class="small ghost" data-a="abonar" data-id="${a.id}" aria-label="Abonar dinero a ${esc(a.name)}">${lu('plus')} Abonar</button><button class="small ghost" data-a="nuevaCajita" data-id="${a.id}" aria-label="Nueva cajita en ${esc(a.name)}">${lu('plus')} Cajita</button></div>
+            <div class="actions acts2">${q2}</div>`;
           const pr = cobro ? `<button class="small ghost" data-a="prestamo" data-id="${a.id}" aria-label="Programar un cobro de ${esc(a.name)}">${lu('plus')} Cobro</button>` : C.esPasivo(a) ? `<button class="small ghost" data-a="movDeuda" data-id="${a.id}" aria-label="Nuevo movimiento en ${esc(a.name)}: compra o pago">${lu('plus')} Movimiento</button>` : `<button class="small ghost" data-a="nuevaCajita" data-id="${a.id}" aria-label="Nueva cajita en ${esc(a.name)}">${lu('plus')} Cajita</button>`;
           return `<div class="actions" style="margin-top:10px">${pr}${cobro ? `<button class="small quiet" data-a="editarCuenta" data-id="${a.id}" aria-label="Editar ${esc(a.name)}">Editar</button>` : q2}</div>`;
         })()}</div>`;
@@ -1758,6 +1760,7 @@ const ACC = {
   editarCuenta: ({ id }) => formCuenta(acc(id)),
   conciliar: ({ id }) => formConciliar(acc(id)),
   nuevaCajita: ({ id }) => formCajita(null, id),
+  abonar: ({ id }) => formMov(null, { kind: 'transfer', from: cuentasActivas(a => a.type === 'debito')[0]?.id, to: id, note: `Abono a ${acc(id).name}` }),
   invDepositar: ({ id }) => formMov(null, { kind: 'transfer', from: cuentasActivas(a => a.type === 'debito')[0]?.id, to: id, note: `Depósito a ${acc(id).name}` }),
   invComprar: ({ id, env }) => formComprar(acc(id), env),
   metaPat: () => formMetaPat(),

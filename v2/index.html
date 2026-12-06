@@ -150,6 +150,11 @@ button.row.fila{border-top:1px solid var(--line)}
 .row.desg+button.row.fila{border-top:0}
 .fila .end>.ico{color:#8A847B;margin-left:-4px}
 .row.desg{min-height:0;padding:10px 0 0;font-weight:600}
+.cob-g{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:14px 0 2px;padding:6px 10px;border-radius:8px;background:var(--sage-l);font-size:14px;color:var(--txt2)}
+.cob-g b{color:var(--txt);font-weight:600}
+.cob-g.venc{background:var(--terra-l)}.cob-g.venc,.cob-g.venc b{color:var(--terra)}
+.row.cob{min-height:52px;border-top:0}
+.row.cob+.row.cob{border-top:1px solid var(--line)}
 .desg-aviso{margin:10px 0 0;font-size:14px}
 .tipo-pago{margin:6px 0 0;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .row.desg .desg-sub{font-weight:400;font-size:13px}
@@ -326,7 +331,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=67';
+import * as C from './core.js?v=68';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -726,10 +731,16 @@ function filaProg(a, g, ps, cobro, sinFecha = false) { const fin = g.freq === 'u
 function cobrosPorFecha(a, progs) {
   const grupos = progs.reduce((m, x) => ((m[x.ps[0].fecha] ??= []).push(x), m), {});
   return Object.entries(grupos).sort(([f1], [f2]) => f1.localeCompare(f2)).map(([f, xs]) => {
-    const tot = xs.reduce((t, { ps }) => t + ps[0].monto, 0), venc = f < HOY();
-    return `<div class="row desg"><span class="muted"${venc ? ' style="color:var(--terra)"' : ''}>${venc ? `Vencido · ${fCorta(f)}` : `Cobrar el ${fCorta(f)}`}</span><span class="muted desg-sub">${$$(tot)}</span></div>`
-      + xs.map(({ s: g, ps }) => filaProg(a, g, ps, true, true)).join('');
+    const tot = xs.reduce((t, { ps }) => t + ps[0].monto, 0), dias = Math.round((new Date(f + 'T12:00:00') - new Date(HOY() + 'T12:00:00')) / 864e5);
+    const cuando = dias < 0 ? `vencido hace ${-dias} día${dias < -1 ? 's' : ''}` : dias === 0 ? 'hoy' : dias === 1 ? 'mañana' : `en ${dias} días`;
+    return `<div class="cob-g${dias < 0 ? ' venc' : ''}"><span><b>${fCorta(f)}</b> · ${cuando}</span><b class="amt">${$$(tot)}</b></div>`
+      + xs.map(({ s: g, ps }) => filaCobro(g, ps)).join('');
   }).join('');
+}
+// Renglón de un cobro dentro de su fecha: lo que toca ese día; si hay más cobros después, cuántos quedan.
+function filaCobro(g, ps) {
+  const mas = ps.length - 1, sig = ps[1];
+  return `<div class="row cob"><button class="fila" data-a="editarProg" data-id="${g.id}" aria-label="Editar ${esc(g.name)}">${dos(esc(g.name.split(' · ').pop()), $$(ps[0].monto), mas ? `luego ${mas === 1 ? `${$$(sig.monto)} el ${fCorta(sig.fecha)}` : `${mas} cobros más de ${$$(g.amount)}`}` : '')}</button><button class="small quiet" data-a="registrarProg" data-id="${g.id}" data-f="${ps[0].fecha}" aria-label="Registrar cobro de ${esc(g.name)}">Cobrar</button></div>`;
 }
 // "Te deben": lo que la persona debe y no tiene cobro programado (p. ej. un "Le presté" suelto).
 // Se explica con sus préstamos más recientes hasta cubrir la diferencia; lo que sobra viene de antes.

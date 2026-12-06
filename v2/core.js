@@ -458,6 +458,19 @@ export function conciliar(S, accId, fecha, saldoReal, nota = '', { rendimiento =
   N = { ...N, txs: N.txs.map(fijar), recons: [...N.recons, { id: uid(), accountId: accId, date: fecha, saldo: saldoReal, calculado: calc, ajusteId: dif ? N.txs.at(-1).id : null }] };
   return { S: N, diferencia: dif };
 }
+// Intereses ganados de una cuenta que rinde: ingresos pasivos que entraron a ella y, si se sabe cuánto
+// habías puesto al registrarla (a.aportado), lo que el saldo inicial ya traía de intereses.
+// aportado = lo que pusiste (saldo inicial o a.aportado) + lo que metiste − lo que sacaste a otras cuentas.
+export function rendimientoCuenta(S, accId) {
+  const a = byId(S.accounts, accId), txs = S.txs.filter(t => !t.hist && !t.mv);
+  const ap = txs.filter(t => t.kind === 'apertura' && t.to === accId).reduce((x, t) => x + t.amount, 0)
+    - txs.filter(t => t.kind === 'apertura' && t.from === accId).reduce((x, t) => x + t.amount, 0);
+  const pasivo = txs.filter(t => t.kind === 'ingreso' && t.incomeType === 'pasivo' && t.to === accId).reduce((x, t) => x + t.amount, 0);
+  const base = a?.aportado != null ? a.aportado : ap;
+  const neto = txs.filter(t => t.kind === 'transfer' && t.from !== t.to && (t.to === accId || t.from === accId)).reduce((x, t) => x + (t.to === accId ? t.amount : -t.amount), 0);
+  const ganado = pasivo + (a?.aportado != null ? ap - a.aportado : 0), aportado = base + neto;
+  return { ganado, aportado: a?.aportado != null ? aportado : null, pct: aportado > 0 ? ganado / aportado * 100 : 0 };
+}
 // La última conciliación de una cuenta y el ajuste que creó (conciliaciones viejas no guardaban
 // ajusteId: se reconoce por cuenta, fecha, dirección y monto).
 export function ultimaConciliacion(S, accId) {

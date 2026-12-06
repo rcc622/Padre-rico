@@ -959,3 +959,18 @@ test('conciliar con rendimiento: lo que sobra es ingreso pasivo y se puede desha
   const u = C.deshacerConciliacion(r.S, aho);
   assert.equal(C.saldo(u, aho), 1000000); assert.equal(u.recons.length, 0);
 });
+
+test('rendimientoCuenta: intereses ganados contra lo que pusiste', () => {
+  let S = C.nuevoEstado();
+  S = C.agregarCuenta(S, { name: 'Banco', type: 'debito', saldoInicial: 1000000, fecha: '2026-11-29' });
+  S = C.agregarCuenta(S, { name: 'Cajita', type: 'ahorro', saldoInicial: 977471, fecha: '2026-11-29', rinde: true, aportado: 960483 });
+  const [deb, aho] = S.accounts.map(a => a.id);
+  S = C.agregar(S, { kind: 'transfer', from: deb, to: aho, amount: 250000, date: '2026-11-30' });
+  S = C.conciliar(S, aho, '2026-12-05', 1229000, '', { rendimiento: true }).S;
+  const r = C.rendimientoCuenta(S, aho);
+  assert.equal(r.aportado, 960483 + 250000);
+  assert.equal(r.ganado, C.saldo(S, aho) - r.aportado);
+  S = { ...S, accounts: S.accounts.map(a => (a.id === aho ? { ...a, aportado: null } : a)) };
+  assert.equal(C.rendimientoCuenta(S, aho).ganado, 1229000 - 977471 - 250000);
+  assert.equal(C.rendimientoCuenta(S, aho).aportado, null);
+});

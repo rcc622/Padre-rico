@@ -343,7 +343,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=73';
+import * as C from './core.js?v=74';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -1211,7 +1211,7 @@ function panelRinde(a) {
   return `<section class="rinde" aria-label="Rendimiento de ${esc(a.name)}">
     <div class="rinde-h"><span>${lu('trending-up', 16)} Rendimiento</span>${r.tasa ? `<span class="pill">${String(r.tasa).replace('.', '.')}% anual</span>` : ''}</div>
     <div class="rinde-g">${st('Ganado', `+${$$(r.ganado)}`, 'pos')}${r.tasa ? st('Al día', `≈ ${$$(r.diario)}`) + st('Al mes', `≈ ${$$(r.mensual)}`) : ''}</div>
-    <p>${r.aportado != null ? `Sobre ${$$(r.aportado)} que pusiste · ${r.pct.toFixed(1)}% ganado` : 'Desde que la registraste en la app'}${r.tasa ? '' : ` · <button class="lnk" data-a="editarCuenta" data-id="${a.id}">agrega la tasa</button> para ver cuánto ganas al día`}</p>
+    <p>${r.aportado != null ? `Sobre ${$$(r.aportado)} que pusiste · ${r.pct.toFixed(1)}% ganado` : 'Desde que la registraste en la app'}${r.retirado > 0 ? ` · En total has ganado ${$$(r.total)} y retiraste ${$$(r.retirado)}` : ''}${r.tasa ? '' : ` · <button class="lnk" data-a="editarCuenta" data-id="${a.id}">agrega la tasa</button> para ver cuánto ganas al día`}</p>
   </section>`;
 }
 function filasInversion(a, envs) {

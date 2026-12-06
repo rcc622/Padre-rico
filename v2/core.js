@@ -465,13 +465,21 @@ export function rendimientoCuenta(S, accId) {
   const a = byId(S.accounts, accId), txs = S.txs.filter(t => !t.hist && !t.mv);
   const ap = txs.filter(t => t.kind === 'apertura' && t.to === accId).reduce((x, t) => x + t.amount, 0)
     - txs.filter(t => t.kind === 'apertura' && t.from === accId).reduce((x, t) => x + t.amount, 0);
-  const pasivo = txs.filter(t => t.kind === 'ingreso' && t.incomeType === 'pasivo' && t.to === accId).reduce((x, t) => x + t.amount, 0);
-  const base = a?.aportado != null ? a.aportado : ap;
-  const neto = txs.filter(t => t.kind === 'transfer' && t.from !== t.to && (t.to === accId || t.from === accId)).reduce((x, t) => x + (t.to === accId ? t.amount : -t.amount), 0);
-  const ganado = pasivo + (a?.aportado != null ? ap - a.aportado : 0), aportado = base + neto;
+  // En orden de fecha (ingresos antes que traspasos el mismo día). Cada retiro sale primero de los intereses
+  // y luego de lo que pusiste: si dejas el saldo en lo que pusiste o menos, "Ganado" vuelve a cero.
+  let capital = a?.aportado != null ? a.aportado : ap, enCuenta = a?.aportado != null ? ap - a.aportado : 0, total = enCuenta;
+  const evs = txs.filter(t => (t.kind === 'ingreso' && t.incomeType === 'pasivo' && t.to === accId)
+    || (t.kind === 'transfer' && t.from !== t.to && (t.to === accId || t.from === accId)))
+    .sort((x, y) => x.date.localeCompare(y.date) || (x.kind === 'ingreso' ? 0 : 1) - (y.kind === 'ingreso' ? 0 : 1));
+  for (const t of evs) {
+    if (t.kind === 'ingreso') { enCuenta += t.amount; total += t.amount; }
+    else if (t.to === accId) capital += t.amount;
+    else { const d = Math.min(Math.max(enCuenta, 0), t.amount); enCuenta -= d; capital -= t.amount - d; }
+  }
+  const ganado = enCuenta, aportado = capital;
   // Con tasa anual (a.tasa, %): lo que genera el saldo de hoy al día y al mes (interés simple, estimado).
   const tasa = a?.tasa > 0 ? a.tasa : null, sal = saldo(S, accId);
-  return { ganado, aportado: a?.aportado != null ? aportado : null, pct: aportado > 0 ? ganado / aportado * 100 : 0,
+  return { ganado, total, retirado: total - ganado, aportado: a?.aportado != null ? aportado : null, pct: aportado > 0 ? ganado / aportado * 100 : 0,
     tasa, diario: tasa ? Math.round(sal * tasa / 100 / 365) : 0, mensual: tasa ? Math.round(sal * tasa / 100 / 12) : 0 };
 }
 // Dividendos de una cuenta de inversión: ingresos pasivos que entraron a ella; posRef = la acción que los pagó.

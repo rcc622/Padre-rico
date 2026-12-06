@@ -990,3 +990,21 @@ test('rendimiento por día/mes con tasa y dividendos por acción', () => {
   assert.deepEqual(dv, { total: 110, por: { [e]: 20 }, sinAsignar: 90 });
   assert.equal(C.saldoLibre(S, ib), 10110);
 });
+
+test('rendimientoCuenta: el retiro sale primero de los intereses', () => {
+  let S = C.nuevoEstado();
+  S = C.agregarCuenta(S, { name: 'Banco', type: 'debito', saldoInicial: 0, fecha: '2026-11-29' });
+  S = C.agregarCuenta(S, { name: 'Revolut', type: 'ahorro', saldoInicial: 2500000, fecha: '2026-11-29', rinde: true, aportado: 2500000 });
+  const [deb, rv] = S.accounts.map(a => a.id);
+  S = C.agregar(S, { kind: 'ingreso', incomeType: 'pasivo', to: rv, amount: 21111, date: '2026-12-01' });
+  let r = C.rendimientoCuenta(S, rv);
+  assert.equal(r.ganado, 21111); assert.equal(r.retirado, 0);
+  S = C.agregar(S, { kind: 'transfer', from: rv, to: deb, amount: 21111, date: '2026-12-05' });
+  r = C.rendimientoCuenta(S, rv);
+  assert.equal(r.ganado, 0); assert.equal(r.aportado, 2500000); assert.equal(r.total, 21111); assert.equal(r.retirado, 21111);
+  S = C.agregar(S, { kind: 'ingreso', incomeType: 'pasivo', to: rv, amount: 5000, date: '2026-12-06' });
+  S = C.agregar(S, { kind: 'transfer', from: rv, to: deb, amount: 100000, date: '2026-12-06' });
+  r = C.rendimientoCuenta(S, rv);
+  assert.equal(r.ganado, 0); assert.equal(r.aportado, 2405000); assert.equal(r.total, 26111);
+  assert.equal(C.saldo(S, rv), r.aportado + r.ganado);
+});

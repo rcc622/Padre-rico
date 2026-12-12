@@ -596,6 +596,25 @@ export function agregarProgramado(S, p) {
 export function editarProgramado(S, id, cambios) {
   return { ...S, schedules: S.schedules.map(s => (s.id === id ? { ...s, ...cambios, id } : s)) };
 }
+// "Te deben": de cuándo es lo que cobra cada programado de la persona. txRef = el préstamo (o ajuste) ligado;
+// sin liga, el movimiento hacia la persona con el mismo monto (o el total de las cuotas), el más reciente
+// hasta la fecha del cobro y que no use otro cobro. Si no hay, viene del saldo inicial (si lo tiene).
+export function origenesCobros(S, accId) {
+  const progs = S.schedules.filter(g => g.kind === 'transfer' && g.from === accId);
+  const txs = S.txs.filter(t => !t.hist && t.to === accId && (t.kind === 'transfer' || t.kind === 'ajuste'));
+  const usados = new Set(progs.map(g => g.txRef).filter(Boolean)), inicial = S.txs.some(t => t.kind === 'apertura' && t.to === accId);
+  const out = {};
+  for (const g of [...progs].sort((x, y) => x.start.localeCompare(y.start))) {
+    let t = g.txRef && byId(S.txs, g.txRef);
+    if (!t) {
+      t = txs.filter(x => !usados.has(x.id) && x.date <= g.start && (x.amount === g.amount || (g.count && x.amount === g.amount * g.count)))
+        .sort((x, y) => y.date.localeCompare(x.date))[0];
+      if (t) usados.add(t.id);
+    }
+    out[g.id] = t ? { fecha: t.date } : inicial ? { inicial: true } : null;
+  }
+  return out;
+}
 // Borrar un programado no toca los pagos ya registrados (esos son movimientos reales).
 export const borrarProgramado = (S, id) => ({ ...S, schedules: S.schedules.filter(s => s.id !== id) });
 

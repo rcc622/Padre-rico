@@ -1008,3 +1008,21 @@ test('rendimientoCuenta: el retiro sale primero de los intereses', () => {
   assert.equal(r.ganado, 0); assert.equal(r.aportado, 2405000); assert.equal(r.total, 26111);
   assert.equal(C.saldo(S, rv), r.aportado + r.ganado);
 });
+
+test('origenesCobros: fecha de lo que te deben', () => {
+  let S = C.nuevoEstado();
+  S = C.agregarCuenta(S, { name: 'Banco', type: 'debito', saldoInicial: 100000, fecha: '2026-11-29' });
+  S = C.agregarCuenta(S, { name: 'Ana me debe', type: 'porCobrar', saldoInicial: 35000, fecha: '2026-11-29' });
+  const [b, ana] = S.accounts.map(a => a.id);
+  S = C.agregar(S, { kind: 'transfer', from: b, to: ana, amount: 6500, date: '2026-12-03', note: 'Lonche' });
+  S = C.agregar(S, { kind: 'transfer', from: b, to: ana, amount: 5300, date: '2026-12-01', note: 'Crema' });
+  const crema = S.txs.at(-1).id;
+  S = C.agregarProgramado(S, { name: 'Ana · Lonche', kind: 'transfer', freq: 'unico', from: ana, to: b, start: '2026-12-15', amount: 6500 });
+  S = C.agregarProgramado(S, { name: 'Ana · Crema', kind: 'transfer', freq: 'unico', from: ana, to: b, start: '2026-12-15', amount: 5400, txRef: crema });
+  S = C.agregarProgramado(S, { name: 'Ana · Super', kind: 'transfer', freq: 'unico', from: ana, to: b, start: '2026-12-15', amount: 35000 });
+  const [lonche, cr, sup] = S.schedules.map(g => g.id);
+  const o = C.origenesCobros(S, ana);
+  assert.deepEqual(o[lonche], { fecha: '2026-12-03' });
+  assert.deepEqual(o[cr], { fecha: '2026-12-01' });
+  assert.deepEqual(o[sup], { inicial: true });
+});

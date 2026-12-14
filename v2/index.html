@@ -345,7 +345,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=77';
+import * as C from './core.js?v=78';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -979,7 +979,10 @@ function camposCobro(v) {
     <label for="cp">Persona</label><select id="cp">${gente.map(a => `<option value="${a.id}" ${a.id === v.from ? 'selected' : ''}>${esc(a.name)} · debe ${$$(C.saldo(S, a.id))}</option>`).join('')}<option value="__nueva">+ Persona nueva…</option></select>
     <div id="cpn" class="${gente.length ? 'hide' : ''}"><label for="cpnn">Nombre</label><input id="cpnn" maxlength="60" placeholder="Ej. Viri"></div>
     <div id="cprog"></div>
-    <div id="cfe" class="hide"><label for="cfd">¿Cuándo te lo paga? <span class="muted">(opcional)</span></label><input id="cfd" type="date"><p class="muted">Si pones fecha, queda como cobro programado y te sale en Pendiente.</p></div>
+    <div id="cfe" class="hide"><label for="cfd">¿Cuándo te lo paga? <span class="muted">(opcional)</span></label><input id="cfd" type="date"><p class="muted">Si pones fecha, queda como cobro programado y te sale en Pendiente.</p>
+      <div id="cnpw" class="hide"><div class="grid2"><div><label for="cnp">¿En cuántos pagos?</label><input id="cnp" type="number" min="1" max="120" inputmode="numeric" value="1"></div>
+      <div><label for="cfq">Cada</label><select id="cfq"><option value="quincena">Quincena</option><option value="mes">Mes</option><option value="semana">Semana</option></select></div></div>
+      <p class="muted" id="cnpd"></p></div></div>
     <label for="cc" id="ccl">Entra a</label><select id="cc">${opcCuentas(v.to, mias)}</select>`;
 }
 function pintaCobro(d) {
@@ -987,6 +990,15 @@ function pintaCobro(d) {
   $('#cpn', d).classList.toggle('hide', pid !== '__nueva');
   $('#ccl', d).textContent = q === 'pago' ? 'Entra a' : 'Sale de';
   $('#cfe', d).classList.toggle('hide', q !== 'presto');
+  // N pagos: solo con fecha de cobro. Debajo dice cuánto es cada pago (exacto al centavo).
+  const cfd = $('#cfd', d)?.value, np = Math.max(1, Math.floor(Number($('#cnp', d)?.value) || 1));
+  $('#cnpw', d)?.classList.toggle('hide', !cfd);
+  if ($('#cnpd', d)) {
+    const tot = C.toCents($('#m', d)?.value || '0');
+    const plan = cfd && np > 1 && tot > 0 ? C.cobroEnPagos({ total: tot, pagos: np, freq: $('#cfq', d).value, start: cfd }) : [];
+    const ult = plan.length ? C.ocurrencias(plan.at(-1), plan.at(-1).start, '9999-12-31').at(-1) : null;
+    $('#cnpd', d).textContent = plan.length ? `${np} pagos de ${$$(plan.at(-1).amount)}${plan.length > 1 ? ` (el primero de ${$$(plan[0].amount)})` : ''} · del ${fCorta(cfd)} al ${fCorta(ult)}` : '';
+  }
   // Me pagó: elige cuál de sus cobros programados es (o ninguno). Se preselecciona el que coincide con el monto.
   const pend = q === 'pago' && pid !== '__nueva' ? C.pendientes(S, '1900-01-01', C.addDays(HOY(), 400)).filter(p => p.prog.kind === 'transfer' && p.prog.from === pid) : [];
   const m = C.toCents($('#m', d)?.value || '0'), igual = pend.find(p => p.monto === m);
@@ -1018,7 +1030,8 @@ function formMov(tx = null, pre = {}) {
     if (tipo === 'he') { $('#campos', d).innerHTML = camposHoras(); return $('#hi', d).focus(); }
     if (tipo === 'cobro') {
       $('#campos', d).innerHTML = monto + camposCobro(v) + fecha + `<label for="n">Concepto</label><input id="n" maxlength="120" placeholder="Opcional">`;
-      ['#cq', '#cp'].forEach(x => $(x, d).addEventListener('change', () => pintaCobro(d))); pintaCobro(d);
+      ['#cq', '#cp', '#cfd', '#cnp', '#cfq'].forEach(x => $(x, d).addEventListener('change', () => pintaCobro(d)));
+      ['#cnp', '#m'].forEach(x => $(x, d)?.addEventListener('input', () => pintaCobro(d))); pintaCobro(d);
       $('#m', d).addEventListener('change', () => { const sl = $('#cpr', d); if (!sl) return; const m = C.toCents($('#m', d).value || '0'); const o = [...sl.options].find(o => o.textContent.includes(` · ${$$(m)} · `)); if (o) sl.value = o.value; });
       $('button[type=submit]', d).textContent = 'Registrar';
       return $('#m', d).focus();
@@ -1103,9 +1116,13 @@ function formMov(tx = null, pre = {}) {
         const cuando = !pago && val('cfd');
         if (cuando) {
           if (cuando < date) throw new Error('La fecha de cobro no puede ser antes del préstamo.');
-          N = C.agregarProgramado(N, { name: `${persona.replace(/\s*me debe$/i, '')} · ${val('n') || 'Préstamo'}`, kind: 'transfer', freq: 'unico', from: pid, to: mia, start: cuando, amount, txRef: N.txs.at(-1).id });
+          const np = Math.max(1, Math.floor(Number(val('cnp')) || 1)), txRef = N.txs.at(-1).id;
+          if (np > 120) throw new Error('Máximo 120 pagos.');
+          for (const p of C.cobroEnPagos({ total: amount, pagos: np, freq: val('cfq'), start: cuando }))
+            N = C.agregarProgramado(N, { name: `${persona.replace(/\s*me debe$/i, '')} · ${val('n') || 'Préstamo'}`, kind: 'transfer', from: pid, to: mia, txRef, ...p });
+          var msgCobro = np > 1 ? `Cobro programado en ${np} pagos desde el ${fCorta(cuando)}` : `Cobro programado para el ${fCorta(cuando)}`;
         }
-        set(N, pago ? 'Cobro registrado' : cuando ? `Cobro programado para el ${fCorta(cuando)}` : 'Registrado: te lo deben');
+        set(N, pago ? 'Cobro registrado' : cuando ? msgCobro : 'Registrado: te lo deben');
         return d.close();
       }
       if (tipo === 'msi') {

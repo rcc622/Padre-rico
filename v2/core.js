@@ -599,6 +599,20 @@ export function editarProgramado(S, id, cambios) {
 // "Te deben": de cuándo es lo que cobra cada programado de la persona. txRef = el préstamo (o ajuste) ligado;
 // sin liga, el movimiento hacia la persona con el mismo monto (o el total de las cuotas), el más reciente
 // hasta la fecha del cobro y que no use otro cobro. Si no hay, viene del saldo inicial (si lo tiene).
+// Cobro de un préstamo en N pagos: lista de programados (sin nombre/cuentas) que suman exacto `total`.
+// freq: 'quincena' | 'mes' | 'semana'. Si no divide exacto, el primer pago lleva los centavos de más (programado único).
+export function cobroEnPagos({ total, pagos, freq, start }) {
+  const n = Math.max(1, Math.floor(pagos || 1));
+  if (n === 1) return [{ freq: 'unico', start, amount: total }];
+  const d = parts(start)[2];
+  const base = freq === 'semana' ? { freq: 'semanal' }
+    : freq === 'mes' ? { freq: 'mensual', days: [d] }
+      : { freq: 'mensual', days: d <= 15 ? [d, d + 15] : [d - 15, d] };
+  const per = Math.floor(total / n), resto = total - per * n;
+  if (!resto) return [{ ...base, start, amount: per, count: n }];
+  const fechas = ocurrencias({ ...base, start, count: n }, start, '9999-12-31');
+  return [{ freq: 'unico', start, amount: per + resto }, { ...base, start: fechas[1], amount: per, count: n - 1 }];
+}
 export function origenesCobros(S, accId) {
   const progs = S.schedules.filter(g => g.kind === 'transfer' && g.from === accId);
   const txs = S.txs.filter(t => !t.hist && t.to === accId && (t.kind === 'transfer' || t.kind === 'ajuste'));

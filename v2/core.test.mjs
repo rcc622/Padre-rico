@@ -1026,3 +1026,18 @@ test('origenesCobros: fecha de lo que te deben', () => {
   assert.deepEqual(o[cr], { fecha: '2026-12-01' });
   assert.deepEqual(o[sup], { inicial: true });
 });
+
+test('cobroEnPagos: N pagos que suman exacto', () => {
+  const sum = ps => ps.reduce((s, p) => s + p.amount * (p.count ?? 1), 0);
+  assert.deepEqual(C.cobroEnPagos({ total: 50000, pagos: 1, freq: 'quincena', start: '2026-12-15' }), [{ freq: 'unico', start: '2026-12-15', amount: 50000 }]);
+  const a = C.cobroEnPagos({ total: 60000, pagos: 4, freq: 'quincena', start: '2026-12-15' });
+  assert.deepEqual(a, [{ freq: 'mensual', days: [15, 30], start: '2026-12-15', amount: 15000, count: 4 }]);
+  assert.deepEqual(C.ocurrencias(a[0], '2026-01-01', '2027-12-31'), ['2026-12-15', '2026-12-30', '2027-01-15', '2027-01-30']);
+  const b = C.cobroEnPagos({ total: 100000, pagos: 3, freq: 'mes', start: '2026-12-30' });
+  assert.equal(sum(b), 100000);
+  assert.equal(b[0].freq, 'unico'); assert.equal(b[0].amount, 33334);
+  assert.equal(b[1].start, '2027-01-30'); assert.equal(b[1].count, 2);
+  assert.deepEqual([...C.ocurrencias(b[0], '2026-01-01', '2028-01-01'), ...C.ocurrencias(b[1], '2026-01-01', '2028-01-01')], ['2026-12-30', '2027-01-30', '2027-02-28']);
+  const c = C.cobroEnPagos({ total: 10000, pagos: 3, freq: 'semana', start: '2026-12-14' });
+  assert.equal(sum(c), 10000); assert.equal(c[1].start, '2026-12-21');
+});

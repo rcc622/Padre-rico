@@ -60,7 +60,7 @@ button.pill:active{transform:scale(.96)}
 .alert .ico{margin-top:2px}
 .bar{height:8px;background:var(--bg2);border-radius:99px;overflow:hidden;margin:2px 0 6px}
 .catf{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)}.catf .info{flex:1;min-width:0}.catf .row{border:0;padding:0;min-height:0}.catf .row>span:last-child{white-space:nowrap}.catf .row .muted{display:inline;font-size:13px}.catf .bar{display:block;height:6px;margin:6px 0 0}.catf .em{color:var(--muted)}
-#fcat{margin:8px 0 2px}.catsel{margin-top:8px}
+#fcat{margin:8px 0 2px}.catsel{margin-top:8px}.catsel .l2{align-items:center}.catsel .l2 button{flex:none;min-height:36px}
 .bar>i{display:block;height:100%;border-radius:99px;background:var(--sage);transition:width .5s var(--ease)}.bar>i.over{background:var(--terra)}
 
 /* Botones: relleno = acción principal; .ghost = secundaria (tonal); .danger = destructiva. */
@@ -345,7 +345,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=76';
+import * as C from './core.js?v=77';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -943,8 +943,8 @@ function vMovs() {
     const sel = `<label for="fcat" class="sr">Categoría</label><select id="fcat" data-a="catSel">${[['', 'Todas las categorías'], ...usadas.map(k => [k, catNom(k)])].map(([k, n]) => `<option value="${esc(k)}" ${catMov === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
     if (catMov) {
       const tot = lista.reduce((s, t) => s + (t.kind === 'gasto' ? t.amount : -t.amount), 0);
-      return `${sel}<div class="card catsel"><div class="row" style="border:0">${dos(esc(catNom(catMov)), $$(tot), `${lista.length} ${lista.length === 1 ? 'movimiento' : 'movimientos'} · ${filtroMov === 'qna' && !buscaMov ? esteP() : filtroMov === 'hist' ? 'historial' : 'todo el tiempo'}`)}
-        <button class="small quiet" data-a="catMov" data-id="" aria-label="Quitar filtro de categoría">${lu('x')} Quitar</button></div></div>`;
+      return `${sel}<div class="card catsel"><div class="row" style="border:0">${dos(esc(catNom(catMov)), $$(tot), `${lista.length} ${lista.length === 1 ? 'movimiento' : 'movimientos'} · ${filtroMov === 'qna' && !buscaMov ? esteP() : filtroMov === 'hist' ? 'historial' : 'todo el tiempo'}`,
+        `<button class="small quiet" data-a="catMov" data-id="" aria-label="Quitar filtro de categoría">${lu('x')} Quitar</button>`)}</div></div>`;
     }
     if (filtroMov !== 'qna' || buscaMov) return sel;
     const f = filasCat(C.reporteQuincena(S, q).porCat, todasCat ? 99 : 5);

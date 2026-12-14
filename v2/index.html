@@ -59,6 +59,8 @@ button.pill:active{transform:scale(.96)}
 .alert.warn{border-color:#E2CDA6;background:var(--amber-l);color:#553812}
 .alert .ico{margin-top:2px}
 .bar{height:8px;background:var(--bg2);border-radius:99px;overflow:hidden;margin:2px 0 6px}
+.catf{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)}.catf .info{flex:1;min-width:0}.catf .row{border:0;padding:0;min-height:0}.catf .row>span:last-child{white-space:nowrap}.catf .row .muted{display:inline;font-size:13px}.catf .bar{display:block;height:6px;margin:6px 0 0}.catf .em{color:var(--muted)}
+#fcat{margin:8px 0 2px}.catsel{margin-top:8px}
 .bar>i{display:block;height:100%;border-radius:99px;background:var(--sage);transition:width .5s var(--ease)}.bar>i.over{background:var(--terra)}
 
 /* Botones: relleno = acción principal; .ghost = secundaria (tonal); .danger = destructiva. */
@@ -343,7 +345,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=75';
+import * as C from './core.js?v=76';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -702,6 +704,8 @@ function vInicio(avisos) {
   <h2>Topes</h2>
   <div class="card">${barra('hormiga', tp.hormiga)}${barra('salida', tp.salida)}
     <p class="muted" style="margin-top:8px">Incluye compras con tarjeta y a meses.${r.credito ? ` A crédito ${esteP()}: ${$$(r.credito)}.` : ''}</p></div>
+  ${(() => { const f = filasCat(r.porCat, 4, 'verCat'); return f.cuantas ? `<h2>En qué gastas</h2><div class="card">${f.html}
+    <button class="fila" data-a="verCat" data-id="" style="margin-top:2px">${dos(f.cuantas > 4 ? `Ver las ${f.cuantas} categorías` : 'Ver movimientos', $$(f.total), 'total en gastos')}${lu('chevron-right', 18)}</button></div>` : ''; })()}
   ${tdcs.length > 1 ? `<h2>Tarjetas</h2><div class="card"><div class="row"><span>Debes en ${tdcs.length} tarjetas</span><b class="mid">${$$(tdcs.reduce((s, t) => s + C.estadoTDC(S, t.id, corte).deudaHoy, 0))}</b></div>
     <div class="row"><span>Por pagar para no generar intereses</span><b>${$$(tdcs.reduce((s, t) => s + C.estadoTDC(S, t.id, corte).paraNoIntereses, 0))}</b></div></div>` : ''}
   ${tdcs.map(t => { const e = C.estadoTDC(S, t.id, corte); return `
@@ -905,11 +909,24 @@ function sugerenciaAhorro(q) {
 }
 
 // ---------- movimientos ----------
-let filtroMov = 'qna', buscaMov = '';
+let filtroMov = 'qna', buscaMov = '', catMov = '', todasCat = false;
+// Gasto por categoría (gastos − reembolsos, con cualquier cuenta: igual que los topes). Solo lectura.
+const SIN_CAT = '_sin';
+const catKey = id => id == null || id === '' ? SIN_CAT : id;
+const catNom = k => k === SIN_CAT ? 'Sin categoría' : cat(k)?.name ?? 'Categoría borrada';
+const deCat = (t, k) => (t.kind === 'gasto' || t.kind === 'reembolso') && catKey(t.cat) === k;
+function filasCat(porCat, n, accion = 'catMov') {
+  const xs = Object.entries(porCat).map(([k, v]) => [catKey(k === 'undefined' || k === 'null' ? null : k), v]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const total = xs.reduce((s, [, v]) => s + v, 0), max = xs[0]?.[1] || 1;
+  return { total, cuantas: xs.length, html: xs.slice(0, n).map(([k, v]) => { const g = cat(k)?.grupo;
+    return `<button class="fila catf" data-a="${accion}" data-id="${esc(k)}" aria-label="Ver movimientos de ${esc(catNom(k))}"><span class="em" aria-hidden="true">${lu({ esencial: 'receipt', hormiga: 'coins', salida: 'shopping-cart' }[g] ?? 'receipt', 16)}</span>
+      <span class="info"><span class="row"><span>${esc(catNom(k))} <span class="muted">· ${Math.round(v / total * 100)}%</span></span><b>${$$(v)}</b></span>
+      <span class="bar" aria-hidden="true"><i style="width:${v / max * 100}%"></i></span></span></button>`; }).join('') };
+}
 function vMovs() {
   const q = qSel;
   const texto = t => `${t.note ?? ''} ${cat(t.cat)?.name ?? ''} ${acc(t.from)?.name ?? ''} ${acc(t.to)?.name ?? ''}`.toLowerCase();
-  const lista = S.txs.filter(t => !t.mv && (filtroMov === 'hist' ? t.hist : !t.hist) && (buscaMov ? texto(t).includes(buscaMov) : filtroMov !== 'qna' || (t.date >= q.start && t.date <= q.end)))
+  const lista = S.txs.filter(t => !t.mv && (filtroMov === 'hist' ? t.hist : !t.hist) && (buscaMov ? texto(t).includes(buscaMov) : filtroMov !== 'qna' || (t.date >= q.start && t.date <= q.end)) && (!catMov || deCat(t, catMov)))
     .sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id)));
   const porDia = {};
   lista.slice(0, 400).forEach(t => (porDia[t.date] ??= []).push(t));
@@ -920,6 +937,21 @@ function vMovs() {
     ${[['qna', esteP().replace(/^e/, 'E')], ['todos', 'Todos'], ['hist', 'Historial importado']].map(([k, n]) => `<button aria-pressed="${filtroMov === k}" data-a="filtroMov" data-k="${k}">${n}</button>`).join('')}
   </div>
   ${filtroMov === 'qna' ? navP(q) : ''}
+  ${(() => {
+    const usadas = [...new Set(S.txs.filter(t => t.kind === 'gasto' || (t.kind === 'reembolso' && t.cat)).map(t => catKey(t.cat)))].sort((a, b) => catNom(a).localeCompare(catNom(b)));
+    if (!usadas.length) return '';
+    const sel = `<label for="fcat" class="sr">Categoría</label><select id="fcat" data-a="catSel">${[['', 'Todas las categorías'], ...usadas.map(k => [k, catNom(k)])].map(([k, n]) => `<option value="${esc(k)}" ${catMov === k ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+    if (catMov) {
+      const tot = lista.reduce((s, t) => s + (t.kind === 'gasto' ? t.amount : -t.amount), 0);
+      return `${sel}<div class="card catsel"><div class="row" style="border:0">${dos(esc(catNom(catMov)), $$(tot), `${lista.length} ${lista.length === 1 ? 'movimiento' : 'movimientos'} · ${filtroMov === 'qna' && !buscaMov ? esteP() : filtroMov === 'hist' ? 'historial' : 'todo el tiempo'}`)}
+        <button class="small quiet" data-a="catMov" data-id="" aria-label="Quitar filtro de categoría">${lu('x')} Quitar</button></div></div>`;
+    }
+    if (filtroMov !== 'qna' || buscaMov) return sel;
+    const f = filasCat(C.reporteQuincena(S, q).porCat, todasCat ? 99 : 5);
+    return `${sel}${f.cuantas ? `<h2>En qué gastas ${esteP()}</h2><div class="card">${f.html}
+      <div class="row" style="border:0;margin-top:4px"><span class="muted">Total en gastos · incluye tarjeta</span><b>${$$(f.total)}</b></div>
+      ${f.cuantas > 5 ? `<button class="small ghost" style="width:100%;margin-top:6px" data-a="todasCat">${todasCat ? 'Ver menos' : `Ver las ${f.cuantas} categorías`}</button>` : ''}</div><h2>Movimientos</h2>` : ''}`;
+  })()}
   ${Object.entries(porDia).map(([d, ts]) => `<h2 class="day">${fFecha(d)}</h2><div class="card" style="padding:4px 14px">${ts.map(filaTx).join('')}</div>`).join('') || `<div class="card empty">${buscaMov ? 'Ningún movimiento coincide con tu búsqueda.' : 'Aún no hay movimientos aquí. Toca + para registrar el primero.'}</div>`}
   ${lista.length > 400 ? `<p class="muted">Mostrando 400 de ${lista.length}.</p>` : ''}`;
 }
@@ -1803,6 +1835,10 @@ const ACC = {
     try { await navigator.clipboard.writeText(txt); toast('Resumen copiado. Pégalo en tu asistente de IA.'); } catch { prompt('Copia el resumen:', txt); }
   },
   filtroMov: ({ k }) => { filtroMov = k; render(); },
+  catMov: ({ id }) => { catMov = id || ''; render(); window.scrollTo(0, 0); },
+  catSel: (_, el) => { catMov = el.value; render(); },
+  todasCat: () => { todasCat = !todasCat; render(); },
+  verCat: ({ id }) => { catMov = id || ''; filtroMov = 'qna'; buscaMov = ''; tab = 'movs'; localStorage.setItem('pr2_tab', tab); render(); window.scrollTo(0, 0); },
   verTx: ({ id }) => { const t = S.txs.find(x => String(x.id) === id); if (t?.kind === 'apertura' || t?.kind === 'ajuste') return toast('Los saldos iniciales y ajustes se corrigen con otro ajuste, no se editan.'); formMov(t); },
   nuevaCuenta: ({ name, type }) => formCuenta(null, { ...(name ? { name } : {}), ...(type ? { type } : {}) }),
   editarCuenta: ({ id }) => formCuenta(acc(id)),

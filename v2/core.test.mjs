@@ -1041,3 +1041,19 @@ test('cobroEnPagos: N pagos que suman exacto', () => {
   const c = C.cobroEnPagos({ total: 10000, pagos: 3, freq: 'semana', start: '2026-12-14' });
   assert.equal(sum(c), 10000); assert.equal(c[1].start, '2026-12-21');
 });
+
+test('editar: categoría y concepto se pueden cambiar aunque esté conciliado', () => {
+  let S = C.nuevoEstado();
+  S = C.agregarCuenta(S, { name: 'Banco', type: 'debito', saldoInicial: 100000, fecha: '2026-12-01' });
+  const b = S.accounts[0].id;
+  S = C.agregar(S, { kind: 'gasto', from: b, cat: 'otro', amount: 8700, date: '2026-12-02', note: 'Lunch' });
+  const id = S.txs.at(-1).id;
+  S = C.conciliar(S, b, '2026-12-05', 91300).S;
+  const N = C.editar(S, id, { kind: 'gasto', from: b, cat: 'fiesta', amount: 8700, date: '2026-12-02', note: 'Regalo', envFrom: null, envTo: null });
+  assert.equal(N.txs.find(t => t.id === id).cat, 'fiesta');
+  assert.equal(N.txs.find(t => t.id === id).note, 'Regalo');
+  assert.equal(C.saldo(N, b), 91300);
+  assert.throws(() => C.editar(S, id, { amount: 9000 }), /conciliada/);
+  assert.throws(() => C.editar(S, id, { date: '2026-12-06' }), /conciliada/);
+  assert.throws(() => C.borrar(S, id), /conciliada/);
+});

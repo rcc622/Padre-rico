@@ -296,9 +296,18 @@ export function agregarVarios(S, lista) {
   const txs = lista.map(t => marcarCierre(S, { id: uid(), ...t }));
   return commit(S, { ...S, txs: [...S.txs, ...txs] }, txs);
 }
+// Campos que mueven dinero. Si una edición no toca ninguno (solo categoría, concepto, etc.), se permite aunque la cuenta esté conciliada.
+const CAMPOS_DINERO = ['kind', 'amount', 'date', 'from', 'to', 'envFrom', 'envTo', 'acciones', 'schedRef', 'parcial', 'mv', 'liquida', 'hist'];
+const nulo = v => (v === undefined || v === '' ? null : v);
+export const soloDescripcion = (viejo, nuevo) => CAMPOS_DINERO.every(k => nulo(viejo[k]) === nulo(nuevo[k]));
 export function editar(S, id, cambios) {
   const viejo = byId(S.txs, id);
   if (!viejo) throw new Error('Movimiento no encontrado.');
+  const junto = { ...viejo, ...cambios, id };
+  if (soloDescripcion(viejo, junto)) {
+    const t = Object.fromEntries(Object.entries(junto).filter(([, v]) => v !== undefined));
+    return { ...S, txs: S.txs.map(x => (x.id === id ? t : x)) };
+  }
   // El original también debe estar fuera del periodo cerrado.
   const e = erroresCierre(S, viejo);
   if (e.length) { const err = new Error(e[0]); err.errores = e; throw err; }

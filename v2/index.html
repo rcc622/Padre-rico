@@ -345,7 +345,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=80';
+import * as C from './core.js?v=81';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -763,15 +763,18 @@ function filaCobro(g, ps, o) {
 // "Te deben": lo que la persona debe y no tiene cobro programado (p. ej. un "Le presté" suelto).
 // Se explica con sus préstamos más recientes hasta cubrir la diferencia; lo que sobra viene de antes.
 function sinFechaCobro(a, s, progs) {
-  const prog = progs.reduce((t, { s: g, ps }) => t + (g.freq === 'unico' || g.count || g.end ? totProg(a, g, ps) : 0), 0);
+  // Un cobro que se repite sin fin cubre su próximo cobro (lo que ya te debe de él).
+  const prog = progs.reduce((t, { s: g, ps }) => t + (g.freq === 'unico' || g.count || g.end ? totProg(a, g, ps) : ps[0]?.monto ?? g.amount), 0);
   const resto = s - prog;
   if (resto < 0 && progs.length) return `<p class="muted desg-aviso">${lu('alert')} Hay ${$$(-resto)} programados que no están en lo que te debe: o ya te pagó algo sin registrarlo, o es un cobro que se programó sin registrar el préstamo.</p>`;
   if (resto <= 0) return '';
   let falta = resto;
-  const filas = S.txs.filter(t => t.kind === 'transfer' && t.to === a.id).sort((x, y) => y.date.localeCompare(x.date)).flatMap(t => {
+  // Primero los que no tienen ningún cobro ligado (txRef o mismo monto): ahí está lo que falta programar.
+  const ligados = new Set(Object.values(C.origenesCobros(S, a.id)).map(o => o?.id).filter(Boolean));
+  const filas = S.txs.filter(t => (t.kind === 'transfer' || t.kind === 'ajuste') && !t.mv && t.to === a.id).sort((x, y) => ligados.has(x.id) - ligados.has(y.id) || y.date.localeCompare(x.date)).flatMap(t => {
     if (falta <= 0) return [];
     const m = Math.min(t.amount, falta); falta -= m;
-    return [`<div class="row"><button class="fila" data-a="verTx" data-id="${t.id}" aria-label="Editar ${esc(t.note || 'préstamo')}">${dos(esc(t.note || 'Préstamo'), $$(m), `le prestaste ${fCorta(t.date)}${m < t.amount ? ` · faltan ${$$(m)} de ${$$(t.amount)}` : ''}`)}</button><button class="small quiet" data-a="programarPrestamo" data-id="${t.id}" data-m="${m}" aria-label="Programar el cobro de ${esc(t.note || 'este préstamo')}">Programar</button></div>`];
+    return [`<div class="row"><button class="fila" data-a="verTx" data-id="${t.id}" aria-label="Editar ${esc(t.note || 'préstamo')}">${dos(esc(t.note || 'Préstamo'), $$(m), m < t.amount ? `${$$(m)} de los ${$$(t.amount)} del ${fCorta(t.date)} no tienen cobro programado` : `${t.kind === 'ajuste' ? 'te debe desde' : 'le prestaste'} el ${fCorta(t.date)}`)}</button><button class="small quiet" data-a="programarPrestamo" data-id="${t.id}" data-m="${m}" aria-label="Programar el cobro de ${esc(t.note || 'este préstamo')}">Programar</button></div>`];
   });
   if (falta > 0) filas.push(`<div class="row">${dos('Saldo anterior', $$(falta), 'lo que ya te debía al empezar')}</div>`);
   return `<div class="row desg"><span class="muted">Sin fecha de cobro</span></div>${filas.join('')}`;

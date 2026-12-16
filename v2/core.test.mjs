@@ -1022,8 +1022,8 @@ test('origenesCobros: fecha de lo que te deben', () => {
   S = C.agregarProgramado(S, { name: 'Ana · Super', kind: 'transfer', freq: 'unico', from: ana, to: b, start: '2026-12-15', amount: 35000 });
   const [lonche, cr, sup] = S.schedules.map(g => g.id);
   const o = C.origenesCobros(S, ana);
-  assert.deepEqual(o[lonche], { fecha: '2026-12-03' });
-  assert.deepEqual(o[cr], { fecha: '2026-12-01' });
+  assert.equal(o[lonche].fecha, '2026-12-03'); assert.ok(o[lonche].id);
+  assert.equal(o[cr].fecha, '2026-12-01');
   assert.deepEqual(o[sup], { inicial: true });
 });
 

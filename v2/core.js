@@ -634,7 +634,7 @@ export function origenesCobros(S, accId) {
         .sort((x, y) => y.date.localeCompare(x.date))[0];
       if (t) usados.add(t.id);
     }
-    out[g.id] = t ? { fecha: t.date } : inicial ? { inicial: true } : null;
+    out[g.id] = t ? { fecha: t.date, id: t.id } : inicial ? { inicial: true } : null;
   }
   return out;
 }

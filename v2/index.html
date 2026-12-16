@@ -345,7 +345,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=79';
+import * as C from './core.js?v=80';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -962,7 +962,7 @@ function filaTx(t) {
   const nEnv = id => S.envelopes.find(e => e.id === id)?.name;
   const ruta = t.hist ? 'historial' : [t.from && (t.envFrom && nEnv(t.envFrom) || (t.from === t.to ? 'Libre' : acc(t.from)?.name)), t.to && (t.envTo && nEnv(t.envTo) || (t.from === t.to ? 'Libre' : acc(t.to)?.name))].filter(Boolean).join(' → ') + (t.from && t.from === t.to ? ` · ${acc(t.from)?.name}` : '');
   const lqFrom = C.LIQUIDAS.includes(acc(t.from)?.type), lqTo = C.LIQUIDAS.includes(acc(t.to)?.type);
-  const signo = ['apertura', 'ajuste'].includes(t.kind) ? (t.to ? 'pos' : 'neg') : t.kind === 'ingreso' || t.kind === 'reembolso' || (lqTo && !lqFrom) ? 'pos' : t.kind === 'transfer' && !lqFrom ? '' : 'neg';
+  const signo = ['apertura', 'ajuste'].includes(t.kind) ? (acc(t.to ?? t.from)?.type === 'porCobrar' ? '' : t.to ? 'pos' : 'neg') : t.kind === 'ingreso' || t.kind === 'reembolso' || (lqTo && !lqFrom) ? 'pos' : t.kind === 'transfer' && !lqFrom ? '' : 'neg';
   return `<button class="tx" data-a="verTx" data-id="${esc(t.id)}"><span class="em" aria-hidden="true">${em}</span>
     <span class="info"><b>${esc(titulo)}</b><span class="muted">${esc(ruta)}${c && t.kind !== 'gasto' ? ' · ' + esc(c.name) : ''}${t.parcial ? ' · parte' : ''}</span></span>
     <span class="amt ${signo}">${signo === 'pos' ? '+' : signo === 'neg' ? '−' : ''}${$$(t.amount)}</span></button>`;
@@ -975,7 +975,8 @@ const TIPOS = [['gasto', 'Gasto'], ['ingreso', 'Ingreso'], ['cobro', 'Cobranza']
 const mias = a => !C.esPasivo(a) && a.type !== 'porCobrar';
 function camposCobro(v) {
   const gente = cuentasActivas(a => a.type === 'porCobrar');
-  return `<label for="cq">¿Qué pasó?</label><select id="cq"><option value="pago">Me pagó (entra dinero)</option><option value="presto" ${v.q === 'presto' ? 'selected' : ''}>Le presté o pagué algo por esa persona</option></select>
+  return `<label for="cq">¿Qué pasó?</label><select id="cq"><option value="pago">Me pagó (entra dinero)</option><option value="presto" ${v.q === 'presto' ? 'selected' : ''}>Le presté o pagué algo por esa persona</option><option value="debe" ${v.q === 'debe' ? 'selected' : ''}>Me debe algo (no sale dinero de mi cuenta)</option></select>
+    <p class="muted" id="cqd"></p>
     <label for="cp">Persona</label><select id="cp">${gente.map(a => `<option value="${a.id}" ${a.id === v.from ? 'selected' : ''}>${esc(a.name)} · debe ${$$(C.saldo(S, a.id))}</option>`).join('')}<option value="__nueva">+ Persona nueva…</option></select>
     <div id="cpn" class="${gente.length ? 'hide' : ''}"><label for="cpnn">Nombre</label><input id="cpnn" maxlength="60" placeholder="Ej. Viri"></div>
     <div id="cprog"></div>
@@ -988,8 +989,9 @@ function camposCobro(v) {
 function pintaCobro(d) {
   const q = $('#cq', d).value, pid = $('#cp', d).value;
   $('#cpn', d).classList.toggle('hide', pid !== '__nueva');
-  $('#ccl', d).textContent = q === 'pago' ? 'Entra a' : 'Sale de';
-  $('#cfe', d).classList.toggle('hide', q !== 'presto');
+  $('#ccl', d).textContent = q === 'pago' ? 'Entra a' : q === 'debe' ? 'Cuando te pague, entra a' : 'Sale de';
+  $('#cqd', d).textContent = q === 'debe' ? 'Sube lo que te debe sin mover tu saldo. Ej.: su parte de la renta, algo que te va a dar.' : '';
+  $('#cfe', d).classList.toggle('hide', q === 'pago');
   // N pagos: solo con fecha de cobro. Debajo dice cuánto es cada pago (exacto al centavo).
   const cfd = $('#cfd', d)?.value, np = Math.max(1, Math.floor(Number($('#cnp', d)?.value) || 1));
   $('#cnpw', d)?.classList.toggle('hide', !cfd);
@@ -1110,7 +1112,9 @@ function formMov(tx = null, pre = {}) {
         if (!pid) throw new Error('Elige a la persona.');
         const pago = val('cq') === 'pago', mia = val('cc'), ref = pago ? $('#cpr', d)?.value || undefined : undefined;
         const persona = (acc(pid) ?? N.accounts.find(a => a.id === pid))?.name ?? '';
-        const t = { kind: 'transfer', amount, date, from: pago ? pid : mia, to: pago ? mia : pid, note: val('n') || (pago ? `Cobro · ${persona}` : `Préstamo · ${persona}`) };
+        const debe = val('cq') === 'debe';
+        const t = debe ? { kind: 'ajuste', amount, date, to: pid, note: val('n') || `Me debe · ${persona}` }
+          : { kind: 'transfer', amount, date, from: pago ? pid : mia, to: pago ? mia : pid, note: val('n') || (pago ? `Cobro · ${persona}` : `Préstamo · ${persona}`) };
         if (ref) t.schedRef = ref;
         N = C.agregar(N, t);
         const cuando = !pago && val('cfd');
@@ -1119,7 +1123,7 @@ function formMov(tx = null, pre = {}) {
           const np = Math.max(1, Math.floor(Number(val('cnp')) || 1)), txRef = N.txs.at(-1).id;
           if (np > 120) throw new Error('Máximo 120 pagos.');
           for (const p of C.cobroEnPagos({ total: amount, pagos: np, freq: val('cfq'), start: cuando }))
-            N = C.agregarProgramado(N, { name: `${persona.replace(/\s*me debe$/i, '')} · ${val('n') || 'Préstamo'}`, kind: 'transfer', from: pid, to: mia, txRef, ...p });
+            N = C.agregarProgramado(N, { name: `${persona.replace(/\s*me debe$/i, '')} · ${val('n') || (debe ? 'Me debe' : 'Préstamo')}`, kind: 'transfer', from: pid, to: mia, txRef, ...p });
           var msgCobro = np > 1 ? `Cobro programado en ${np} pagos desde el ${fCorta(cuando)}` : `Cobro programado para el ${fCorta(cuando)}`;
         }
         set(N, pago ? 'Cobro registrado' : cuando ? msgCobro : 'Registrado: te lo deben');

@@ -1256,6 +1256,45 @@ export function camino(S, hoyF = hoy()) {
   return { nivel, niveles, sugerido, largoPct, conTuPct, siguiente: niveles[nivel] ?? null };
 }
 
+// Proyección de patrimonio: "si sigues así, en N meses estarás acá". Solo lectura; nada se guarda.
+// - real: lo que de verdad subió (o bajó) tu patrimonio en tus últimos periodos COMPLETOS (hasta 6), sin contar
+//   cambios de valor de mercado (mv) ni saldos iniciales. Se pasa a ritmo mensual.
+// - plan: lo programado al mes (ingreso − gastos fijos − topes de hormiga y salidas). Pagar deudas no cambia el
+//   patrimonio (baja lo que tienes y lo que debes por igual), por eso no se resta.
+// - meta: dónde deberías ir con tu meta a largo plazo (línea recta de `desde` a su fecha).
+export function proyeccionPatrimonio(S, hoyF = hoy(), meses = 12) {
+  const cfg = S.settings.periodo ?? PERIODO_DEF, inicio = S.settings.inicio ?? hoyF;
+  const porMes = cfg.semana != null ? 52 / 12 : cfg.dias.length;
+  const actual = patrimonio(S, hoyF);
+  const cambioP = q => {
+    const ruido = S.txs.filter(t => !t.hist && t.date >= q.start && t.date <= q.end && (t.mv || t.kind === 'apertura'))
+      .reduce((v, t) => v + (t.to ? t.amount : 0) - (t.from ? t.amount : 0), 0);
+    return patrimonio(S, q.end) - patrimonio(S, addDays(q.start, -1)) - ruido;
+  };
+  const periodos = [];
+  for (let q = periodoAnt(periodo(hoyF, cfg), cfg); periodos.length < 6 && q.start >= inicio; q = periodoAnt(q, cfg)) periodos.unshift({ q, cambio: cambioP(q) });
+  const realMes = periodos.length ? Math.round(periodos.reduce((t, x) => t + x.cambio, 0) / periodos.length * porMes) : null;
+  const pm = planMensual(S, hoyF), planMes = pm.inc ? pm.inc - pm.fijos - pm.variable : null;
+  const m = avancePatrimonio(S, hoyF), em = fondoEmergencia(S, hoyF);
+  const metaEn = f => (m && m.fecha ? (() => {
+    const tot = Date.parse(m.fecha) - Date.parse(m.desde);
+    return tot > 0 ? Math.round(m.base + (m.monto - m.base) * Math.min(1, Math.max(0, (Date.parse(f) - Date.parse(m.desde)) / tot))) : m.monto;
+  })() : null);
+  const [y, mo, d] = parts(hoyF);
+  const enMeses = i => { const yy = y + Math.floor((mo - 1 + i) / 12), mm = (mo - 1 + i) % 12 + 1; return ymd(yy, mm, Math.min(d, lastDay(yy, mm))); };
+  const puntos = Array.from({ length: meses + 1 }, (_, i) => ({ i, fecha: enMeses(i),
+    real: realMes == null ? null : actual + realMes * i, plan: planMes == null ? null : actual + planMes * i, meta: metaEn(enMeses(i)) }));
+  // En cuántos meses llegas a un monto a cierto ritmo (null si no llegas: ritmo ≤ 0).
+  const llegas = (monto, ritmo) => (monto <= actual ? 0 : ritmo > 0 ? Math.ceil((monto - actual) / ritmo) : null);
+  const metaMes = m && m.fecha && !m.lograda && !m.vencida ? Math.round(m.porPeriodo * porMes) : null;
+  return {
+    actual, realMes, planMes, periodos: periodos.length, puntos,
+    emergencia: em.meta > 0 ? { meta: em.meta, real: realMes == null ? null : llegas(em.meta, realMes), plan: planMes == null ? null : llegas(em.meta, planMes) } : null,
+    largo: m ? { nombre: m.nombre, monto: m.monto, fecha: m.fecha, metaMes, esperadoHoy: m.esperado ?? null,
+      real: realMes == null ? null : llegas(m.monto, realMes), plan: planMes == null ? null : llegas(m.monto, planMes) } : null,
+  };
+}
+
 // ---------- sincronización: juntar cambios de dos dispositivos ----------
 // Fusión a tres vías: `base` es la versión de la nube que este dispositivo vio por última vez.
 // Cada elemento (por id) toma el lado que cambió; si los dos cambiaron lo mismo de forma distinta, es conflicto

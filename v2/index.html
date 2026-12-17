@@ -61,6 +61,11 @@ button.pill:active{transform:scale(.96)}
 .bar{height:8px;background:var(--bg2);border-radius:99px;overflow:hidden;margin:2px 0 6px}
 .catf{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)}.catf .info{flex:1;min-width:0}.catf .row{border:0;padding:0;min-height:0}.catf .row>span:last-child{white-space:nowrap}.catf .row .muted{display:inline;font-size:13px}.catf .bar{display:block;height:6px;margin:6px 0 0}.catf .em{color:var(--muted)}
 #fcat{margin:8px 0 2px}.catsel{margin-top:8px}.catsel .l2{align-items:center}.catsel .l2 button{flex:none;min-height:36px}
+.hx{margin-top:10px;font-size:14px;color:inherit;opacity:.92;display:flex;gap:6px;align-items:flex-start}.hx .ico{flex:none;margin-top:2px}
+.hxmeta{font-size:14px;color:var(--txt2);margin:2px 0 8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.gproy{width:100%;height:auto;display:block;margin:4px 0 2px}.gproy .gq{stroke:var(--line);stroke-width:1}.gproy .g0{stroke:var(--txt2);stroke-width:1}.gproy .gem{stroke:var(--txt2);stroke-width:1;stroke-dasharray:3 3}.gproy .gt{font:11px var(--sans);fill:var(--txt2)}
+.gley{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--txt2);margin:4px 0 10px}.gley span{display:inline-flex;align-items:center;gap:6px}.gley i{display:inline-block;width:18px;height:0;border-top:2px solid var(--c)}.gley i.dash{border-top-style:dashed}.gley i.dot{border-top-style:dotted;border-top-width:3px}
+.tproy{width:100%;border-collapse:collapse;font-size:14px;margin:4px 0 6px}.tproy th,.tproy td{padding:6px 4px;text-align:right;border-bottom:1px solid var(--line)}.tproy th:first-child{text-align:left;font-weight:500}.tproy thead th{font-size:12px;color:var(--txt2);font-weight:600}
 .bar>i{display:block;height:100%;border-radius:99px;background:var(--sage);transition:width .5s var(--ease)}.bar>i.over{background:var(--terra)}
 
 /* Botones: relleno = acción principal; .ghost = secundaria (tonal); .danger = destructiva. */
@@ -345,7 +350,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=81';
+import * as C from './core.js?v=82';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -652,6 +657,14 @@ function vInicio(avisos) {
   const tarjetasQ = C.pagosTarjetaEn(S, q, hoy), pagoTarjetas = tarjetasQ.reduce((t, p) => t + p.monto, 0);
   const porGastar = C.variableRestante(S, rFin, hoy).total; // lo que te queda de hormiga y salidas
   const proyeccion = rFin.proyeccion - pagoTarjetas - porGastar;
+  // Págate primero que falta apartar (menos lo que ya está programado hacia ahorro o inversión, que ya resta arriba).
+  const haciaAhorro = rFin.pendientes.filter(p => p.prog.kind === 'transfer' && ['ahorro', 'inversion'].includes(acc(p.prog.to)?.type)).reduce((t, p) => t + p.monto, 0);
+  const porApartar = S.settings.savPct > 0 && q.end >= hoy ? Math.max(0, metaAhorro(q, rFin).falta - haciaAhorro) : 0;
+  const conAhorro = proyeccion - porApartar;
+  // Horas extra para no cerrar en negativo (con tu Págate primero), descontando las que ya llevas sin cobrar.
+  const tarifa = S.settings.tarifaHora ?? 0, minSinCobrar = he.minPorPedir + he.pedidas.reduce((t, l) => t + l.min, 0);
+  const faltaHoras = Math.max(0, -conAhorro - C.montoHoras(S, minSinCobrar));
+  const horasNec = tarifa > 0 && faltaHoras > 0 ? Math.ceil(faltaHoras / tarifa) : 0;
   const larga = avisoLarga(q, false) + (esActual ? avisoLarga(C.periodoSig(q, cfgP()), true) : '');
   return `
   ${avisos.map(a => `<div class="alert" role="alert">${lu('alert', 18)}<span>${esc(a)}</span></div>`).join('')}
@@ -667,7 +680,10 @@ function vInicio(avisos) {
         ${fila('Pagos pendientes', rFin.pendSale, '−')}
         ${fila(`Tarjeta${tarjetasQ.length > 1 ? 's' : ''} por pagar`, pagoTarjetas, '−')}
         ${fila('Te queda de hormiga y salidas', porGastar, '−')}
-        <div class="tot ${proyeccion < 0 ? 'neg' : ''}"><dt>Cierre proyectado<span>al ${fCorta(q.end)}</span></dt><dd>${$$(proyeccion)}</dd></div></dl>`;
+        <div class="tot ${proyeccion < 0 ? 'neg' : ''}"><dt>Cierre proyectado<span>al ${fCorta(q.end)} · sin tu Págate primero</span></dt><dd>${$$(proyeccion)}</dd></div>
+        ${porApartar ? `<div><dt>Págate primero por apartar (${S.settings.savPct}%)</dt><dd>−${$$(porApartar)}</dd></div>
+        <div class="tot ${conAhorro < 0 ? 'neg' : ''}"><dt>Te quedaría ya ahorrando<span>al ${fCorta(q.end)}</span></dt><dd>${$$(conAhorro)}</dd></div>` : ''}</dl>
+        ${horasNec ? `<p class="hx">${lu('trending-up', 16)}<span>Para no cerrar en negativo${porApartar ? ' y ahorrar tu ' + S.settings.savPct + '%' : ''}: unas <b>${horasNec} horas extra</b> (≈ ${$$(horasNec * tarifa)}).</span></p>` : ''}`;
     })()}</div>
   ${porLlegar.map(p => `<div class="card pago"><div class="row" style="border:0;padding-bottom:4px"><span><span class="pill ${p.fecha < hoy ? 'warn' : 'ok'}">${p.fecha < hoy ? `Tocaba el ${fCorta(p.fecha)}` : 'Hoy te pagan'}</span><br><b>${esc(p.prog.name)}</b></span><b class="mid pos">${$$(p.esperado)}</b></div>
     ${p.recibido ? `<div class="bar" role="progressbar" aria-label="Recibido de ${esc(p.prog.name)}" aria-valuenow="${Math.round(p.recibido / p.esperado * 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p.recibido / p.esperado * 100}%"></i></div>
@@ -699,7 +715,9 @@ function vInicio(avisos) {
     <span class="end">${p.prog.kind === 'ingreso' ? `<button class="small quiet" data-a="registrarParte" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar una parte de ${esc(p.prog.name)}">Parte</button>` : ''}
     <button class="small ghost" data-a="registrarProg" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar ${esc(p.prog.name)}">Registrar</button></span></div>`).join('') : tarjetasQ.length ? '' : `<p class="empty">${lu('check', 22)}<br>Nada pendiente ${esteP()}.</p>`}</div>
   <h2>Horas extra</h2>
-  <div class="card"><div class="row" style="border:0"><span>${he.minPorPedir ? `<b>${C.fmtHoras(he.minPorPedir)}</b> por pedir${C.montoHoras(S, he.minPorPedir) ? ` · ≈ ${$$(C.montoHoras(S, he.minPorPedir))}` : ''}` : 'Nada por pedir'}${he.pedidas.length ? `<br><span class="muted">${C.fmtHoras(he.pedidas.reduce((s, l) => s + l.min, 0))} pedidas, por cobrar</span>` : ''}</span>
+  <div class="card">${q.end >= hoy && conAhorro < 0 ? `<p class="hxmeta">${tarifa > 0
+    ? (horasNec ? `Para cerrar el ${fCorta(q.end)} en $0${porApartar ? ` apartando tu ${S.settings.savPct}%` : ''} te faltan ${$$(faltaHoras)}: <b>${horasNec} horas</b> a ${$$(tarifa)} la hora.${minSinCobrar ? ` Ya cuenta las ${C.fmtHoras(minSinCobrar)} que llevas sin cobrar.` : ''}` : `Las horas que llevas sin cobrar (${C.fmtHoras(minSinCobrar)}) ya cubren lo que falta${porApartar ? ' con tu ahorro' : ''}.`)
+    : `Te faltan ${$$(-conAhorro)} para cerrar en $0. Pon cuánto te pagan la hora en la bitácora para saber cuántas horas cubren eso.`}</p>` : ''}<div class="row" style="border:0"><span>${he.minPorPedir ? `<b>${C.fmtHoras(he.minPorPedir)}</b> por pedir${C.montoHoras(S, he.minPorPedir) ? ` · ≈ ${$$(C.montoHoras(S, he.minPorPedir))}` : ''}` : 'Nada por pedir'}${he.pedidas.length ? `<br><span class="muted">${C.fmtHoras(he.pedidas.reduce((s, l) => s + l.min, 0))} pedidas, por cobrar</span>` : ''}</span>
     <span class="end"><button class="small ghost" data-a="verHoras">Bitácora</button><button class="small" data-a="nuevaHora" aria-label="Agregar horas extra">${lu('plus')} Horas</button></span></div></div>
   <h2>Topes</h2>
   <div class="card">${barra('hormiga', tp.hormiga)}${barra('salida', tp.salida)}
@@ -1398,6 +1416,42 @@ function metaPatHTML() {
         (m.fecha ? fila(m.porPeriodo, cam.largoPct, cam.largoPct ? `para llegar a tiempo: un Págate primero de ${cam.largoPct}%` : 'para llegar a tiempo', mesAnio(m.fecha), 'sug') : '') + (enCurso ? tuya(cam.conTuPct.largo, cam.largoPct) : '')),
     lu('chevron-right', 16))}</button>`;
 }
+// "Si sigues así": a dónde llega tu patrimonio a tu ritmo real, según tu plan y dónde pide ir tu meta. Solo lectura.
+const COL_P = { real: '#2E8B57', plan: '#2F6FB0', meta: '#C2410C' };
+function grafProy(p) {
+  const W = 340, H = 190, L = 44, R = 12, T = 12, B = 24;
+  const series = [['real', 'A tu ritmo real', ''], ['plan', 'Según tu plan', '6 4'], ['meta', p.largo?.nombre || 'Tu meta', '2 4']].filter(([k]) => p.puntos.some(x => x[k] != null));
+  const vals = p.puntos.flatMap(x => series.map(([k]) => x[k])).concat(p.emergencia ? [p.emergencia.meta] : [], [0]);
+  let lo = Math.min(...vals), hi = Math.max(...vals); if (hi === lo) hi = lo + 100000;
+  const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
+  const n = p.puntos.length - 1, X = i => L + (W - L - R) * i / n, Y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const k$ = v => { const a = Math.abs(v / 100); return `${v < 0 ? '−' : ''}$${a >= 1e6 ? (a / 1e6).toFixed(1) + 'M' : a >= 1e3 ? Math.round(a / 1e3) + 'k' : Math.round(a)}`; };
+  const ticks = [0, 1, 2, 3].map(i => lo + (hi - lo) * i / 3);
+  const eje = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="gq"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end" class="gt">${k$(v)}</text>`).join('');
+  const cero = lo < 0 && hi > 0 ? `<line x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}" class="g0"/>` : '';
+  const xs = [0, 3, 6, 12].filter(i => i <= n).map(i => `<text x="${X(i)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === n ? 'end' : 'middle'}" class="gt">${i === 0 ? 'hoy' : i + 'm'}</text>`).join('');
+  const em = p.emergencia ? `<line x1="${L}" x2="${W - R}" y1="${Y(p.emergencia.meta)}" y2="${Y(p.emergencia.meta)}" class="gem"/><text x="${L + 4}" y="${Y(p.emergencia.meta) - 4}" class="gt">fondo de emergencia</text>` : '';
+  const lineas = series.map(([k, , dash]) => `<polyline fill="none" stroke="${COL_P[k]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" ${dash ? `stroke-dasharray="${dash}"` : ''} points="${p.puntos.map(x => `${X(x.i).toFixed(1)},${Y(x[k]).toFixed(1)}`).join(' ')}"/><circle cx="${X(n)}" cy="${Y(p.puntos[n][k])}" r="4" fill="${COL_P[k]}" stroke="#fff" stroke-width="2"/>`).join('');
+  const resumen = series.map(([k, nom]) => `${nom}: ${$r(p.puntos[n][k])} en ${n} meses`).join('; ');
+  return `<svg class="gproy" viewBox="0 0 ${W} ${H}" role="img" aria-label="Proyección de tu patrimonio. ${esc(resumen)}">${eje}${cero}${em}${lineas}${xs}</svg>
+    <div class="gley">${series.map(([k, nom, dash]) => `<span><i style="--c:${COL_P[k]}" class="${dash ? (dash === '6 4' ? 'dash' : 'dot') : ''}"></i>${esc(nom)}</span>`).join('')}</div>`;
+}
+function proyeccionHTML() {
+  const p = C.proyeccionPatrimonio(S, HOY(), 12);
+  if (p.realMes == null && p.planMes == null) return '';
+  const ritmo = v => (v == null ? '—' : `${v >= 0 ? '+' : '−'}${$r(Math.abs(v))} al mes`);
+  const cuando = nM => (nM == null ? 'a este ritmo no llegas' : nM === 0 ? 'ya llegaste' : nM > 120 ? 'en más de 10 años' : `en ${nM} ${nM === 1 ? 'mes' : 'meses'} · ${mesAnio(p.puntos[Math.min(nM, 12)]?.fecha && nM <= 12 ? p.puntos[nM].fecha : C.addDays(HOY(), Math.round(nM * 30.4)))}`);
+  const filaN = i => p.puntos[i] ? `<tr><th scope="row">En ${i} meses</th>${p.realMes != null ? `<td>${$r(p.puntos[i].real)}</td>` : ''}${p.planMes != null ? `<td>${$r(p.puntos[i].plan)}</td>` : ''}${p.largo?.metaMes != null ? `<td>${$r(p.puntos[i].meta)}</td>` : ''}</tr>` : '';
+  const lg = p.largo, bien = lg?.metaMes != null && p.realMes != null ? p.realMes >= lg.metaMes : null;
+  return `<h2>Si sigues así</h2><div class="card">
+    <p class="muted" style="margin-bottom:8px">Tu patrimonio hoy: <b>${$r(p.actual)}</b>. ${p.realMes != null ? `A tu ritmo real ${p.realMes >= 0 ? 'sube' : 'baja'} <b>${$r(Math.abs(p.realMes))} al mes</b> (de tu${p.periodos > 1 ? 's últimos ' + p.periodos : ' último'} ${nomP()}${p.periodos > 1 ? 's' : ''} completo${p.periodos > 1 ? 's' : ''}).` : 'Aún no terminas un periodo completo para medir tu ritmo real.'}${p.periodos && p.periodos < 4 ? ' Con pocos periodos (y diciembre con fiestas) el ritmo real todavía se mueve mucho.' : ''}</p>
+    ${grafProy(p)}
+    <table class="tproy"><thead><tr><th></th>${p.realMes != null ? '<th>Ritmo real</th>' : ''}${p.planMes != null ? '<th>Tu plan</th>' : ''}${lg?.metaMes != null ? '<th>Tu meta</th>' : ''}</tr></thead><tbody>${[3, 6, 12].map(filaN).join('')}</tbody></table>
+    <div class="row"><span>Tu plan al mes<br><span class="muted">ingreso − fijos − topes (pagar deudas no cambia tu patrimonio)</span></span><b>${ritmo(p.planMes)}</b></div>
+    ${p.emergencia ? `<div class="row"><span>Fondo de emergencia · ${$r(p.emergencia.meta)}<br><span class="muted">a tu ritmo real ${cuando(p.emergencia.real)}${p.planMes != null ? ` · con tu plan ${cuando(p.emergencia.plan)}` : ''}</span></span></div>` : ''}
+    ${lg ? `<div class="row"><span>${esc(lg.nombre || 'Meta a largo plazo')} · ${$r(lg.monto)}${lg.metaMes != null ? `<br><span class="muted">para llegar a tiempo tu patrimonio debe subir ${$r(lg.metaMes)} al mes${p.realMes != null ? ` · tu ritmo real: ${ritmo(p.realMes)}` : ''}</span>` : `<br><span class="muted">a tu ritmo real ${cuando(lg.real)}</span>`}</span>${bien == null ? '' : `<span class="pill ${bien ? 'ok' : 'warn'}">${bien ? 'vas bien' : 'vas atrás'}</span>`}</div>` : ''}
+  </div>`;
+}
 function formMetaPat() {
   const m = S.settings.metaPatrimonio, pat = C.patrimonio(S), av = C.avancePatrimonio(S, HOY()), cam = C.camino(S, HOY());
   const detalle = av?.hitos?.length ? `<h3 style="margin-top:14px">Tus escalones</h3>
@@ -1440,6 +1494,7 @@ function vCuentas() {
   const pat = C.patrimonio(S);
   const pendTodos = C.pendientes(S, '1900-01-01', C.addDays(HOY(), 400));
   return `<div class="card"><div class="muted">Patrimonio</div><div class="big ${pat < 0 ? 'neg' : 'pos'}" style="margin:2px 0 4px">${$$(pat)}</div><div class="muted">todo lo que tienes − todo lo que debes</div>${metaPatHTML()}</div>
+  ${proyeccionHTML()}
   ${grupos.map(([n, tipos]) => {
     const cs = cuentasActivas(a => tipos.includes(a.type));
     if (!cs.length) return '';

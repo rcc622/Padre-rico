@@ -1057,3 +1057,21 @@ test('editar: categoría y concepto se pueden cambiar aunque esté conciliado', 
   assert.throws(() => C.editar(S, id, { date: '2026-12-06' }), /conciliada/);
   assert.throws(() => C.borrar(S, id), /conciliada/);
 });
+
+test('proyeccionPatrimonio: ritmo real por periodos completos, sin valor de mercado', () => {
+  let S = C.nuevoEstado();
+  S = { ...S, settings: { ...S.settings, inicio: '2026-11-30', periodo: { dias: [15, 30] } } };
+  S = C.agregarCuenta(S, { name: 'Banco', type: 'debito', saldoInicial: 100000, fecha: '2026-11-30' });
+  S = C.agregarCuenta(S, { name: 'Bolsa', type: 'inversion', saldoInicial: 0, fecha: '2026-11-30' });
+  const [b, inv] = S.accounts.map(a => a.id);
+  S = C.agregar(S, { kind: 'ingreso', to: b, amount: 1000000, date: '2026-11-30', incomeType: 'salario' });
+  S = C.agregar(S, { kind: 'gasto', from: b, cat: 'super', amount: 900000, date: '2026-12-05' });
+  S = C.agregar(S, { kind: 'transfer', from: b, to: inv, amount: 50000, date: '2026-12-06' });
+  S = C.agregar(S, { kind: 'ajuste', mv: true, to: inv, amount: 7000, date: '2026-12-10' });
+  const p = C.proyeccionPatrimonio(S, '2026-12-20', 12);
+  assert.equal(p.periodos, 1);                 // solo 30 nov – 14 dic está completo
+  assert.equal(p.realMes, 200000);              // +1,000 en la quincena (sin el +70 de mercado) × 2
+  assert.equal(p.actual, 207000);
+  assert.equal(p.puntos[3].real, 207000 + 600000);
+  assert.equal(p.puntos[3].fecha, '2027-03-20');
+});

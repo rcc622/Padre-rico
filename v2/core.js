@@ -1043,6 +1043,22 @@ export function valuar(S, envId, valor, fecha) {
   return agregar(S, { kind: 'ajuste', mv: true, amount: Math.abs(dif), date: fecha, note: `Valor de mercado · ${e.name}`, [dif > 0 ? 'to' : 'from']: e.accountId, [dif > 0 ? 'envTo' : 'envFrom']: envId });
 }
 
+// ---------- posible duplicado ----------
+// Antes de guardar un movimiento nuevo: ¿ya hay uno igual (mismo tipo, monto y cuentas) en fechas cercanas?
+// Ventana: ingreso ±10 días (los de nómina se repiten cada 15), traspaso ±3, gasto el mismo día
+// (un café diario no debe avisar). No cuentan partes de un mismo programado ni dos ocurrencias distintas de programados.
+export const VENTANA_DUP = { ingreso: 10, transfer: 3, gasto: 0, reembolso: 3 };
+export function posibleDuplicado(S, t) {
+  const v = VENTANA_DUP[t.kind];
+  if (v == null || !(t.amount > 0) || !isDate(t.date)) return null;
+  const lo = addDays(t.date, -v), hi = addDays(t.date, v);
+  const n = x => x ?? null;
+  return S.txs.filter(x => x.id !== t.id && !x.hist && !x.mv && x.kind === t.kind && x.amount === t.amount
+    && n(x.to) === n(t.to) && n(x.from) === n(t.from) && x.date >= lo && x.date <= hi
+    && !(x.schedRef && t.schedRef && (x.schedRef !== t.schedRef || x.parcial || t.parcial)))
+    .sort((a, b) => Math.abs(Date.parse(a.date) - Date.parse(t.date)) - Math.abs(Date.parse(b.date) - Date.parse(t.date)))[0] ?? null;
+}
+
 // ---------- bitácora de horas extra ----------
 // S.horas: [{ id, date, ini: 'HH:MM', fin: 'HH:MM', nota, pedida: fecha|null, pagada: fecha|null }].
 // Es solo un registro de trabajo: NO toca saldos. El dinero entra cuando registras el ingreso "Horas extra".
@@ -1073,7 +1089,25 @@ export function pedirHoras(S, fecha) {
   if (!horas(S).some(h => !h.pedida && h.date <= fecha)) throw new Error('No hay horas por pedir.');
   return { ...S, horas: horas(S).map(h => (!h.pedida && h.date <= fecha ? { ...h, pedida: fecha } : h)) };
 }
-export const pagarHoras = (S, pedida, fecha) => ({ ...S, horas: horas(S).map(h => (h.pedida === pedida && !h.pagada ? { ...h, pagada: fecha } : h)) });
+// pagoRef (opcional) = id del ingreso "Horas extra" con el que te pagaron; así ese ingreso ya no se ofrece para otro lote.
+export const pagarHoras = (S, pedida, fecha, pagoRef) => ({ ...S, horas: horas(S).map(h => (h.pedida === pedida && !h.pagada ? { ...h, pagada: fecha, ...(pagoRef ? { pagoRef } : {}) } : h)) });
+// Ingreso "Horas extra" registrado a mano: marca como pagadas TODAS las horas sin cobrar trabajadas hasta esa fecha
+// (por pedir o pedidas). Las por pedir quedan pedidas ese mismo día.
+export function cobrarHoras(S, fecha, pagoRef) {
+  if (!horas(S).some(h => !h.pagada && h.date <= fecha)) throw new Error('No hay horas sin cobrar.');
+  return { ...S, horas: horas(S).map(h => (!h.pagada && h.date <= fecha ? { ...h, pedida: h.pedida ?? fecha, pagada: fecha, ...(pagoRef ? { pagoRef } : {}) } : h)) };
+}
+// Minutos sin cobrar (por pedir + pedidas) trabajados hasta `fecha`.
+export const minSinCobrar = (S, fecha = '9999-12-31') => horas(S).filter(h => !h.pagada && h.date <= fecha).reduce((s, h) => s + minutosHoras(h), 0);
+// Ingresos "Horas extra" que podrían ser el pago de estas horas y aún no están ligados a otras:
+// fecha desde el primer día trabajado y sin `pagoRef` que los use. El más reciente primero.
+export function pagosHorasSueltos(S, lista) {
+  if (!lista?.length) return [];
+  const desde = lista.reduce((m, h) => (h.date < m ? h.date : m), lista[0].date);
+  const usados = new Set(horas(S).map(h => h.pagoRef).filter(Boolean));
+  return S.txs.filter(t => t.kind === 'ingreso' && t.incomeType === 'horasExtra' && !t.hist && t.date >= desde && !usados.has(t.id))
+    .sort((a, b) => b.date.localeCompare(a.date));
+}
 export const deshacerPedido = (S, pedida) => ({ ...S, horas: horas(S).map(h => (h.pedida === pedida && !h.pagada ? { ...h, pedida: null } : h)) });
 // Estimado en centavos con la tarifa por hora (settings.tarifaHora); 0 si no hay tarifa.
 export const montoHoras = (S, min) => Math.round((S.settings.tarifaHora ?? 0) * min / 60);

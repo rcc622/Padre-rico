@@ -1094,3 +1094,57 @@ test('plan mensual: un gasto anual cuenta su monto ÷ 12', () => {
   // Aunque caiga fuera de los próximos 6 meses, igual se aparta.
   assert.equal(C.planMensual({ ...S, schedules: [{ ...S.schedules[0], start: '2027-10-01' }] }, '2026-12-18').fijos, 10000);
 });
+
+test('posible duplicado: mismo tipo, monto y cuenta en fechas cercanas', () => {
+  let S = base();
+  const deb = id(S, 'Débito'), nu = id(S, 'Nu');
+  S = C.agregar(S, { kind: 'ingreso', incomeType: 'horasExtra', to: deb, amount: 154800, date: '2026-12-15', note: '9 hrs extras' });
+  const ya = S.txs.at(-1);
+  // El caso real: lo mismo registrado otra vez el 18 desde la bitácora.
+  assert.equal(C.posibleDuplicado(S, { kind: 'ingreso', incomeType: 'horasExtra', to: deb, amount: 154800, date: '2026-12-18' })?.id, ya.id);
+  assert.equal(C.posibleDuplicado(S, { kind: 'ingreso', incomeType: 'horasExtra', to: deb, amount: 154800, date: '2026-12-30' }), null, 'la siguiente quincena no es duplicado');
+  assert.equal(C.posibleDuplicado(S, { kind: 'ingreso', incomeType: 'horasExtra', to: nu, amount: 154800, date: '2026-12-18' }), null, 'otra cuenta');
+  assert.equal(C.posibleDuplicado(S, { kind: 'ingreso', incomeType: 'horasExtra', to: deb, amount: 154700, date: '2026-12-18' }), null, 'otro monto');
+  assert.equal(C.posibleDuplicado(S, { ...ya }), null, 'no se compara consigo mismo');
+  // Gastos: solo el mismo día (un café diario no avisa).
+  S = C.agregar(S, { kind: 'gasto', from: deb, amount: 2650, date: '2026-12-16', note: 'Coke', cat: 'super' });
+  assert.equal(C.posibleDuplicado(S, { kind: 'gasto', from: deb, amount: 2650, date: '2026-12-17' }), null);
+  assert.ok(C.posibleDuplicado(S, { kind: 'gasto', from: deb, amount: 2650, date: '2026-12-16' }));
+  // Traspasos ±3 días.
+  S = C.agregar(S, { kind: 'transfer', from: deb, to: nu, amount: 50000, date: '2026-12-15' });
+  assert.ok(C.posibleDuplicado(S, { kind: 'transfer', from: deb, to: nu, amount: 50000, date: '2026-12-17' }));
+  assert.equal(C.posibleDuplicado(S, { kind: 'transfer', from: nu, to: deb, amount: 50000, date: '2026-12-17' }), null, 'dirección contraria');
+  // Programados: dos ocurrencias distintas o partes del mismo no son duplicado; la misma ocurrencia dos veces sí.
+  S = C.agregar(S, { kind: 'ingreso', incomeType: 'salario', to: deb, amount: 100000, date: '2026-12-15', schedRef: 'p1@2026-12-15' });
+  assert.equal(C.posibleDuplicado(S, { kind: 'ingreso', incomeType: 'salario', to: deb, amount: 100000, date: '2026-12-15', schedRef: 'p2@2026-12-15' }), null);
+  assert.ok(C.posibleDuplicado(S, { kind: 'ingreso', incomeType: 'salario', to: deb, amount: 100000, date: '2026-12-15', schedRef: 'p1@2026-12-15' }));
+  assert.ok(C.posibleDuplicado(S, { kind: 'ingreso', incomeType: 'salario', to: deb, amount: 100000, date: '2026-12-16' }), 'a mano contra programado sí avisa');
+});
+
+test('horas extra: el pago registrado a mano cierra la bitácora y no se duplica', () => {
+  let S = base();
+  const deb = id(S, 'Débito');
+  S = C.agregarHoras(S, { date: '2026-12-01', ini: '20:00', fin: '22:00' });
+  S = C.agregarHoras(S, { date: '2026-12-08', ini: '03:30', fin: '06:30' });
+  S = C.agregarHoras(S, { date: '2026-12-20', ini: '08:00', fin: '10:00' }); // después del pago: sigue sin cobrar
+  assert.equal(C.minSinCobrar(S, '2026-12-15'), 300);
+  S = C.agregar(S, { kind: 'ingreso', incomeType: 'horasExtra', to: deb, amount: 86000, date: '2026-12-15', note: '5 hrs extras' });
+  const pago = S.txs.at(-1);
+  // Sin ligar: la bitácora lo ofrece como pago ya registrado de esas horas.
+  assert.deepEqual(C.pagosHorasSueltos(S, S.horas.slice(0, 2)).map(t => t.id), [pago.id]);
+  const P = C.cobrarHoras(S, '2026-12-15', pago.id);
+  const r = C.resumenHoras(P);
+  assert.equal(r.minPagadas, 300);
+  assert.equal(r.minPorPedir, 120);
+  assert.equal(C.minSinCobrar(P, '2026-12-15'), 0);
+  assert.ok(P.horas.slice(0, 2).every(h => h.pagada === '2026-12-15' && h.pedida === '2026-12-15' && h.pagoRef === pago.id));
+  assert.deepEqual(C.pagosHorasSueltos(P, [P.horas[2]]), [], 'un pago ya ligado no se vuelve a ofrecer');
+  assert.throws(() => C.cobrarHoras(P, '2026-12-15'), /No hay horas/);
+  // Por la bitácora ("Me las pagaron" con un pago ya registrado): liga sin crear otro ingreso.
+  let Q = C.pedirHoras(S, '2026-12-18');
+  Q = C.pagarHoras(Q, '2026-12-18', pago.date, pago.id);
+  assert.equal(Q.txs.length, S.txs.length);
+  assert.equal(C.resumenHoras(Q).minPagadas, 300);
+  assert.equal(C.patrimonio(Q), C.patrimonio(S), 'la bitácora nunca mueve dinero');
+  assert.equal(C.validarRespaldo(JSON.parse(JSON.stringify(P))).horas.length, 3);
+});

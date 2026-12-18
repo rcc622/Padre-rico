@@ -350,7 +350,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=85';
+import * as C from './core.js?v=86';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -1191,8 +1191,14 @@ function formMov(tx = null, pre = {}) {
       if (tx) set(C.editar(B, tx.id, { ...t, envFrom: t.envFrom ?? null, envTo: t.envTo ?? null }), 'Guardado');
       else {
         if (pre.parcial && amount > pre.falta) throw new Error(`Es más de lo que falta (${$$(pre.falta)}). Si llegó completo usa "Recibí todo".`);
-        let N = C.agregar(B, pre.schedRef ? { ...t, schedRef: pre.schedRef, ...(pre.parcial ? { parcial: true } : {}) } : t);
+        const nuevo = pre.schedRef ? { ...t, schedRef: pre.schedRef, ...(pre.parcial ? { parcial: true } : {}) } : t;
+        const dup = C.posibleDuplicado(B, nuevo);
+        if (dup && !confirm(`Parece que ya registraste esto: "${dup.note || C.INCOME_TYPES[dup.incomeType] || cat(dup.cat)?.name || 'movimiento'}" por ${$$(dup.amount)} el ${fCorta(dup.date)} en la misma cuenta.\n\n¿Guardarlo de todos modos?`)) return;
+        let N = C.agregar(B, nuevo);
         if (pre.despues) N = pre.despues(N, date);
+        else if (tipo === 'ingreso' && t.incomeType === 'horasExtra' && C.minSinCobrar(N, date)
+          && confirm(`¿Este pago cubre las ${C.fmtHoras(C.minSinCobrar(N, date))} sin cobrar de tu bitácora? Las marco como pagadas para que no te pida registrarlas otra vez.`))
+          N = C.cobrarHoras(N, date, N.txs.at(-1).id);
         set(N, pre.parcial ? (amount < pre.falta ? `Parte registrada. Faltan ${$$(pre.falta - amount)}` : 'Pago completo') : 'Registrado');
       }
       d.close();
@@ -1280,7 +1286,11 @@ function verHoras() {
   d.querySelectorAll('[data-des]').forEach(b => b.addEventListener('click', () => { set(C.deshacerPedido(S, b.dataset.des), 'Regresaron a "por pedir"'); verHoras(); }));
   d.querySelectorAll('[data-pago]').forEach(b => b.addEventListener('click', () => {
     const l = r.pedidas.find(x => x.fecha === b.dataset.pago);
-    formMov(null, { kind: 'ingreso', incomeType: 'horasExtra', amount: C.montoHoras(S, l.min) || '', note: `Horas extra (${C.fmtHoras(l.min)})`, to: cuentasActivas(a => a.type === 'debito')[0]?.id, schedRef: null, soloIngreso: true, despues: (N, f) => C.pagarHoras(N, l.fecha, f) });
+    const ya = C.pagosHorasSueltos(S, l.lista)[0]; // ¿ya registraste el pago a mano? No lo dupliques.
+    if (ya && confirm(`Ya tienes registrado "${ya.note || 'Horas extra'}" por ${$$(ya.amount)} el ${fCorta(ya.date)}. ¿Es el pago de estas ${C.fmtHoras(l.min)}?\n\nAceptar: marco las horas como pagadas sin registrar otro ingreso.\nCancelar: registro un ingreso nuevo.`)) {
+      set(C.pagarHoras(S, l.fecha, ya.date, ya.id), 'Horas marcadas como pagadas'); return verHoras();
+    }
+    formMov(null, { kind: 'ingreso', incomeType: 'horasExtra', amount: C.montoHoras(S, l.min) || '', note: `Horas extra (${C.fmtHoras(l.min)})`, to: cuentasActivas(a => a.type === 'debito')[0]?.id, schedRef: null, soloIngreso: true, despues: (N, f) => C.pagarHoras(N, l.fecha, f, N.txs.at(-1).id) });
   }));
   $('#hTar', d).addEventListener('change', e => intentar(() => {
     const c = e.target.value.trim() ? C.toCents(e.target.value) : 0;

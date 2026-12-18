@@ -350,7 +350,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=84';
+import * as C from './core.js?v=85';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -651,8 +651,8 @@ function vInicio(avisos) {
     const fs = C.finesDeSemana(p);
     if (!fs.larga) return '';
     const sem = C.gastoSemanal(S, p), n = Math.max(fs.sab, fs.dom);
-    return `<div class="alert warn" style="display:block;margin-bottom:12px"><b>${lu('alert', 18)} ${prox ? `${nomP() === 'quincena' ? 'La siguiente quincena' : 'El siguiente periodo'} (${tituloQ(p)}) es larga` : `${nomP() === 'quincena' ? 'Quincena larga' : 'Periodo largo'}`}: ${n} fines de semana · ${C.dias(p)} días</b>
-      <p style="margin-top:6px">${prox ? 'Ve apartando desde ahora: ' : ''}tu dinero tiene que durar ${n} fines de semana${C.dias(p) > 15 ? ` y ${C.dias(p)} días` : ''}. Tus topes de hormiga y salidas son los mismos para todo el periodo, así que reparte el gasto por semana.${sem.total ? ` Tus gastos semanales (${sem.lista.map(x => esc(x.prog.name)).join(', ')}) caen ${Math.max(...sem.lista.map(x => x.veces))} veces: <b>${$$(sem.total)}</b>.` : ''}</p></div>`;
+    return `<div class="alert warn" style="display:block;margin-bottom:12px"><b>${lu('alert', 18)} ${prox ? `Siguiente ${nomP()} larga (${tituloQ(p)})` : `${nomP() === 'quincena' ? 'Quincena larga' : 'Periodo largo'}`}: ${n} fines de semana · ${C.dias(p)} días</b>
+      <p style="margin-top:4px">${sem.total ? `${sem.lista.map(x => esc(x.prog.name)).join(' y ')} caen ${Math.max(...sem.lista.map(x => x.veces))} veces: <b>${$$(sem.total)}</b>. ` : ''}Reparte tus topes por semana${prox ? ' y ve apartando desde ya' : ''}.</p></div>`;
   };
   const tarjetasQ = C.pagosTarjetaEn(S, q, hoy), pagoTarjetas = tarjetasQ.reduce((t, p) => t + p.monto, 0);
   const porGastar = C.variableRestante(S, rFin, hoy).total; // lo que te queda de hormiga y salidas
@@ -695,7 +695,7 @@ function vInicio(avisos) {
         <div class="tot ${proyeccion < 0 ? 'neg' : ''}"><dt>Cierre proyectado<span>al ${fCorta(q.end)} · sin tu Págate primero</span></dt><dd>${$$(proyeccion)}</dd></div>
         ${porApartar ? `<div><dt>Págate primero por apartar (${S.settings.savPct}%)</dt><dd>−${$$(porApartar)}</dd></div>
         <div class="tot ${conAhorro < 0 ? 'neg' : ''}"><dt>Te quedaría ya ahorrando<span>al ${fCorta(q.end)}</span></dt><dd>${$$(conAhorro)}</dd></div>` : ''}</dl>
-        ${horasNec ? `<p class="hx">${lu('trending-up', 16)}<span>La siguiente ${nomP()} cerraría en ${$$(sig.conAh)}${sig.ahorro ? ' ya ahorrando' : ''}${conAhorro < 0 ? ' (con lo que te falta de esta)' : ''}. Haz unas <b>${horasNec} horas extra</b> antes del ${fCorta(q.end)}: te las pagan el ${fCorta(sig.q.start)} y cubren el faltante (≈ ${$$(horasNec * tarifa)}).</span></p>` : ''}`;
+        ${horasNec ? `<p class="hx">${lu('trending-up', 16)}<span><b>${horasNec} h extra</b> antes del ${fCorta(q.end)} cubren el ${$$(sig.conAh)} del ${fCorta(sig.q.end)}${sig.ahorro ? ' (ya ahorrando)' : ''}.</span></p>` : ''}`;
     })()}</div>
   ${porLlegar.map(p => `<div class="card pago"><div class="row" style="border:0;padding-bottom:4px"><span><span class="pill ${p.fecha < hoy ? 'warn' : 'ok'}">${p.fecha < hoy ? `Tocaba el ${fCorta(p.fecha)}` : 'Hoy te pagan'}</span><br><b>${esc(p.prog.name)}</b></span><b class="mid pos">${$$(p.esperado)}</b></div>
     ${p.recibido ? `<div class="bar" role="progressbar" aria-label="Recibido de ${esc(p.prog.name)}" aria-valuenow="${Math.round(p.recibido / p.esperado * 100)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${p.recibido / p.esperado * 100}%"></i></div>
@@ -728,8 +728,8 @@ function vInicio(avisos) {
     <button class="small ghost" data-a="registrarProg" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar ${esc(p.prog.name)}">Registrar</button></span></div>`).join('') : tarjetasQ.length ? '' : `<p class="empty">${lu('check', 22)}<br>Nada pendiente ${esteP()}.</p>`}</div>
   <h2>Horas extra</h2>
   <div class="card">${sig && sig.conAh < 0 ? `<p class="hxmeta">${tarifa > 0
-    ? (horasNec ? `Lo que trabajes del ${fCorta(q.start)} al ${fCorta(q.end)} te lo pagan el ${fCorta(sig.q.start)}. Para cerrar el ${fCorta(sig.q.end)} en $0${sig.ahorro ? ' apartando tu ' + S.settings.savPct + '%' : ''} te faltan ${$$(sig.falta)}: <b>${horasNec} horas</b> a ${$$(tarifa)} la hora.${sig.ahorro && sig.horasSin !== horasNec ? ` Sin apartar: ${sig.horasSin} horas.` : ''}${minSinCobrar ? ` Ya cuenta las ${C.fmtHoras(minSinCobrar)} que llevas sin cobrar.` : ''}` : `Las horas que llevas sin cobrar (${C.fmtHoras(minSinCobrar)}) ya cubren lo que falta para el ${fCorta(sig.q.end)}.`)
-    : `La siguiente ${nomP()} cerraría en ${$$(sig.conAh)}. Pon cuánto te pagan la hora en la bitácora para saber cuántas horas lo cubren.`}</p>` : ''}<div class="row" style="border:0"><span>${he.minPorPedir ? `<b>${C.fmtHoras(he.minPorPedir)}</b> por pedir${C.montoHoras(S, he.minPorPedir) ? ` · ≈ ${$$(C.montoHoras(S, he.minPorPedir))}` : ''}` : 'Nada por pedir'}${he.pedidas.length ? `<br><span class="muted">${C.fmtHoras(he.pedidas.reduce((s, l) => s + l.min, 0))} pedidas, por cobrar</span>` : ''}</span>
+    ? (horasNec ? `<b>${horasNec} h</b> antes del ${fCorta(q.end)} (se pagan el ${fCorta(sig.q.start)}) para cerrar el ${fCorta(sig.q.end)} en $0${sig.ahorro ? ' ahorrando' : ''}.${sig.ahorro && sig.horasSin !== horasNec ? ` Sin ahorrar: ${sig.horasSin} h.` : ''}${minSinCobrar ? ` Ya cuenta ${C.fmtHoras(minSinCobrar)} sin cobrar.` : ''}` : `Tus ${C.fmtHoras(minSinCobrar)} sin cobrar ya cubren el ${fCorta(sig.q.end)}.`)
+    : `El ${fCorta(sig.q.end)} cerrarías en ${$$(sig.conAh)}. Pon tu pago por hora en la bitácora.`}</p>` : ''}<div class="row" style="border:0"><span>${he.minPorPedir ? `<b>${C.fmtHoras(he.minPorPedir)}</b> por pedir${C.montoHoras(S, he.minPorPedir) ? ` · ≈ ${$$(C.montoHoras(S, he.minPorPedir))}` : ''}` : 'Nada por pedir'}${he.pedidas.length ? `<br><span class="muted">${C.fmtHoras(he.pedidas.reduce((s, l) => s + l.min, 0))} pedidas, por cobrar</span>` : ''}</span>
     <span class="end"><button class="small ghost" data-a="verHoras">Bitácora</button><button class="small" data-a="nuevaHora" aria-label="Agregar horas extra">${lu('plus')} Horas</button></span></div></div>
   <h2>Topes</h2>
   <div class="card">${barra('hormiga', tp.hormiga)}${barra('salida', tp.salida)}

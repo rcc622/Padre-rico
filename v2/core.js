@@ -525,6 +525,7 @@ export function deshacerConciliacion(S, accId, { deposito } = {}) {
 
 // ---------- programados: fijos, cuotas e ingresos esperados ----------
 // freq: 'unico' (fecha start) | 'mensual' (days: [d1, d2…], 30 se recorta en meses cortos) | 'semanal' (cada 7 días desde start)
+//   | 'anual' (cada año en el día y mes de start)
 export function ocurrencias(s, desde, hasta) {
   const out = [];
   const tope = s.end && s.end < hasta ? s.end : hasta;
@@ -534,6 +535,16 @@ export function ocurrencias(s, desde, hasta) {
   if (s.freq === 'unico') { if (s.start >= desde && s.start <= tope) out.push(s.start); return out; }
   if (s.freq === 'semanal') {
     for (let f = s.start; f <= tope && n < total; f = addDays(f, 7), n++) if (f >= desde) out.push(f);
+    return out;
+  }
+  if (s.freq === 'anual') {
+    // Cada año el mismo día y mes de `start`; un 29 de febrero cae el 28 en años no bisiestos.
+    const [y0, m0, d0] = parts(s.start);
+    for (let y = y0; n < total; y++, n++) {
+      const f = ymd(y, m0, Math.min(d0, lastDay(y, m0)));
+      if (f > tope) break;
+      if (f >= desde) out.push(f);
+    }
     return out;
   }
   let [y, m] = parts(s.start);
@@ -599,7 +610,7 @@ export function agregarProgramado(S, p) {
   if (!p.name?.trim()) throw new Error('Ponle nombre.');
   if (!Number.isInteger(p.amount) || p.amount <= 0) throw new Error('Monto inválido.');
   if (!isDate(p.start)) throw new Error('Fecha de inicio inválida.');
-  if (!['unico', 'mensual', 'semanal'].includes(p.freq)) throw new Error('Frecuencia inválida.');
+  if (!['unico', 'mensual', 'semanal', 'anual'].includes(p.freq)) throw new Error('Frecuencia inválida.');
   return { ...S, schedules: [...S.schedules, { id: uid(), ...p }] };
 }
 export function editarProgramado(S, id, cambios) {
@@ -1124,7 +1135,9 @@ export function planMensual(S, hoyF = hoy()) {
   const grupoDe = id => byId(S.cats, id)?.grupo ?? 'esencial';
   // Plan mensual: promedio de los próximos 6 meses de lo programado (así entran bimestrales y pagos únicos).
   const hasta = addDays(hoyF, 182);
-  const alMes = f => Math.round(S.schedules.filter(x => !x.pausado && f(x)).reduce((t, x) => t + ocurrencias(x, hoyF, hasta).length * x.amount, 0) / 6);
+  // Los anuales se prorratean: lo que cae en el próximo año ÷ 12 (en 6 meses saldrían dobles o en cero).
+  const en6 = x => x.freq === 'anual' ? ocurrencias(x, hoyF, addDays(hoyF, 364)).length * x.amount / 2 : ocurrencias(x, hoyF, hasta).length * x.amount;
+  const alMes = f => Math.round(S.schedules.filter(x => !x.pausado && f(x)).reduce((t, x) => t + en6(x), 0) / 6);
   const incProg = alMes(x => x.kind === 'ingreso' && INCOME_RECURRENTE.includes(x.incomeType));
   const incReal = Object.entries(ingresoRecurrente(S, addDays(hoyF, -90) > inicio ? addDays(hoyF, -90) : inicio, hoyF)).filter(([k]) => INCOME_RECURRENTE.includes(k)).reduce((t, [, v]) => t + v, 0);
   const inc = incProg || incReal;

@@ -350,7 +350,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=82';
+import * as C from './core.js?v=83';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -512,7 +512,7 @@ function campoPeriodo() {
     + (k === 'sem' ? `<label for="pw">Día de la semana en que te pagan</label><select id="pw" data-a="setPeriodo">${DOW.map((n, i) => `<option value="${i}" ${i === c.semana ? 'selected' : ''}>${n}</option>`).join('')}</select>` : '')
     + (k === 'otro' ? `<label for="po">Días de pago, separados por coma</label><input id="po" inputmode="numeric" value="${d}" data-a="setPeriodo">` : '');
 }
-const descProg = s => (s.freq === 'unico' ? fCorta(s.start) : s.freq === 'semanal' ? 'cada ' + DOW[new Date(s.start + 'T12:00:00').getDay()] : ((s.days ?? []).length > 1 ? 'días ' : 'día ') + (s.days ?? []).join(' y ') + (s.cada > 1 ? ` · cada ${s.cada} meses desde ${fCorta(s.start)}` : '')) + (s.count ? ` · ${s.count} pagos` : '') + (s.end ? ` · hasta ${fCorta(s.end)}` : '');
+const descProg = s => (s.freq === 'unico' ? fCorta(s.start) : s.freq === 'anual' ? 'cada año el ' + fCorta(s.start) : s.freq === 'semanal' ? 'cada ' + DOW[new Date(s.start + 'T12:00:00').getDay()] : ((s.days ?? []).length > 1 ? 'días ' : 'día ') + (s.days ?? []).join(' y ') + (s.cada > 1 ? ` · cada ${s.cada} meses desde ${fCorta(s.start)}` : '')) + (s.count ? ` · ${s.count} pagos` : '') + (s.end ? ` · hasta ${fCorta(s.end)}` : '');
 const cat = id => S.cats.find(c => c.id === id);
 const acc = id => C.cuenta(S, id);
 const cuentasActivas = (filtro = () => true) => S.accounts.filter(a => !a.archivada && filtro(a));
@@ -1701,7 +1701,7 @@ function formProg(s = null, pre = {}) {
     <label for="pk">Tipo</label><select id="pk">${TIPOS_P.map(([x, n]) => `<option value="${x}" ${x === tipoDe(v) ? 'selected' : ''}>${n}</option>`).join('')}</select>
     <label for="pm">${v.count > 1 ? 'Monto de cada pago (mensualidad, no el total)' : 'Monto'}</label><input id="pm" inputmode="decimal" value="${v.amount ? v.amount / 100 : ''}">${v.count > 1 ? `<p class="muted">${v.count} pagos = ${$$(v.amount * v.count)} en total.</p>` : ''}
     <div id="pcuentas"></div>
-    <label for="pf">Frecuencia</label><select id="pf">${[['mensual', 'Mensual / quincenal (días del mes)'], ['semanal', 'Semanal'], ['unico', 'Una sola vez']].map(([k, n]) => `<option value="${k}" ${k === v.freq ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    <label for="pf">Frecuencia</label><select id="pf">${[['mensual', 'Mensual / quincenal (días del mes)'], ['semanal', 'Semanal'], ['anual', 'Anual (cada año en la primera fecha)'], ['unico', 'Una sola vez']].map(([k, n]) => `<option value="${k}" ${k === v.freq ? 'selected' : ''}>${n}</option>`).join('')}</select>
     <div id="pdias"><label for="pd">Días del mes (ej. 15 o 15,30)</label><input id="pd" inputmode="numeric" value="${(v.days ?? []).join(',')}"></div>
     <label for="ps">Primera fecha</label><input id="ps" type="date" value="${v.start}">
     <div class="grid2"><div><label for="pc">Número de pagos</label><input id="pc" type="number" min="1" placeholder="Sin fin" value="${v.count ?? ''}"></div><div><label for="pe">Termina</label><input id="pe" type="date" value="${v.end ?? ''}"></div></div>

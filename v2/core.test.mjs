@@ -1075,3 +1075,22 @@ test('proyeccionPatrimonio: ritmo real por periodos completos, sin valor de merc
   assert.equal(p.puntos[3].real, 207000 + 600000);
   assert.equal(p.puntos[3].fecha, '2027-03-20');
 });
+
+test('programado anual: cada año en la fecha de inicio, 29 feb cae el 28, respeta pagos y fin', () => {
+  assert.deepEqual(C.ocurrencias({ id: 'a', freq: 'anual', start: '2027-01-15', amount: 1 }, '2026-12-01', '2030-12-31'),
+    ['2027-01-15', '2028-01-15', '2029-01-15', '2030-01-15']);
+  assert.deepEqual(C.ocurrencias({ id: 'b', freq: 'anual', start: '2028-02-29', amount: 1 }, '2028-01-01', '2032-12-31'),
+    ['2028-02-29', '2029-02-28', '2030-02-28', '2031-02-28', '2032-02-29']);
+  // Las cuotas se cuentan desde el inicio, no desde la ventana.
+  assert.deepEqual(C.ocurrencias({ id: 'c', freq: 'anual', start: '2026-03-10', count: 3, amount: 1 }, '2027-01-01', '2035-12-31'), ['2027-03-10', '2028-03-10']);
+  assert.deepEqual(C.ocurrencias({ id: 'd', freq: 'anual', start: '2026-03-10', end: '2028-03-09', amount: 1 }, '2026-01-01', '2035-12-31'), ['2026-03-10', '2027-03-10']);
+  const S = C.agregarProgramado(C.nuevoEstado(), { name: 'Refrendo', kind: 'gasto', freq: 'anual', start: '2027-01-15', amount: 110000 });
+  assert.equal(S.schedules[0].freq, 'anual');
+});
+
+test('plan mensual: un gasto anual cuenta su monto ÷ 12', () => {
+  const S = { schedules: [{ id: 'r', name: 'Seguro', kind: 'gasto', freq: 'anual', start: '2027-01-15', amount: 120000 }], txs: [], accounts: [], cats: [], settings: {} };
+  assert.equal(C.planMensual(S, '2026-12-18').fijos, 10000);
+  // Aunque caiga fuera de los próximos 6 meses, igual se aparta.
+  assert.equal(C.planMensual({ ...S, schedules: [{ ...S.schedules[0], start: '2027-10-01' }] }, '2026-12-18').fijos, 10000);
+});

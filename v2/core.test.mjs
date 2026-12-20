@@ -1148,3 +1148,68 @@ test('horas extra: el pago registrado a mano cierra la bitácora y no se duplica
   assert.equal(C.patrimonio(Q), C.patrimonio(S), 'la bitácora nunca mueve dinero');
   assert.equal(C.validarRespaldo(JSON.parse(JSON.stringify(P))).horas.length, 3);
 });
+
+test('cuentas en otra moneda: saldo en USD, pesos intactos y patrimonio al tipo de cambio', () => {
+  let S = base();
+  const deb = id(S, 'Débito'), ml = id(S, 'Kueski');
+  const pat0 = C.patrimonio(S);
+  S = C.agregarCuenta(S, { name: 'Hyperliquid', type: 'inversion', moneda: 'USD', fecha: '2026-12-01' });
+  const hl = id(S, 'Hyperliquid');
+  assert.equal(C.monedaDe(C.cuenta(S, hl)), 'USD');
+  // Sin monto en USD no se puede mover dinero a la cuenta (y sin tipo de cambio no se puede adivinar).
+  assert.throws(() => C.agregar(S, { kind: 'transfer', from: ml, to: hl, amount: 37680, date: '2026-12-20' }), /Falta el monto en USD/);
+  S = C.agregar(S, { kind: 'transfer', from: ml, to: hl, amount: 37680, montoMon: 1884, date: '2026-12-20' });
+  assert.equal(C.saldoMon(S, hl), 1884);
+  assert.equal(C.saldo(S, hl), 37680, 'el costo en pesos se conserva');
+  assert.equal(C.saldo(S, ml), -37680, 'la deuda queda en pesos');
+  assert.equal(C.tcEn(S, 'USD').tc, 20, 'tipo de cambio implícito del traspaso');
+  assert.equal(C.patrimonio(S), pat0, 'mover pesos a dólares al mismo tipo de cambio no cambia el patrimonio');
+  assert.equal(C.difCambiaria(S), 0);
+  // El dólar baja: solo cambia el patrimonio, nunca los pesos ni el periodo.
+  S = C.fijarTipoCambio(S, 'USD', '2026-12-21', 18.5, 'bce');
+  assert.equal(C.valorMXN(S, hl, '2026-12-21'), Math.round(1884 * 18.5));
+  assert.equal(C.valorMXN(S, hl, '2026-12-20'), 37680, 'a una fecha anterior usa el tipo de cambio de esa fecha');
+  assert.equal(C.patrimonio(S, '2026-12-21'), pat0 + Math.round(1884 * 18.5) - 37680);
+  assert.equal(C.saldo(S, deb), 500000);
+  // El mismo día gana el que pusiste a mano.
+  S = C.fijarTipoCambio(S, 'USD', '2026-12-21', 18.7);
+  assert.equal(C.tcEn(S, 'USD', '2026-12-21').tc, 18.7);
+  // Un gasto en USD sin pesos se completa con el tipo de cambio de su fecha.
+  S = C.agregar(S, { kind: 'gasto', from: hl, montoMon: 100, date: '2026-12-22', cat: 'comisiones' });
+  assert.equal(S.txs.at(-1).amount, 1870);
+  assert.equal(C.saldoMon(S, hl), 1784);
+  // No puede quedar negativo en su moneda.
+  assert.throws(() => C.agregar(S, { kind: 'gasto', from: hl, montoMon: 5000, amount: 93500, date: '2026-12-22', cat: 'comisiones' }), /quedaría en −32.16 USD/);
+  // Un movimiento solo en pesos no lleva monto en otra moneda.
+  assert.throws(() => C.agregar(S, { kind: 'gasto', from: deb, amount: 100, montoMon: 5, date: '2026-12-22', cat: 'comisiones' }), /Solo un movimiento/);
+  // Conciliar en USD: la diferencia entra con su valor en pesos.
+  const r = C.conciliar(S, hl, '2026-12-23', 1800, 'Ganancia', { rendimiento: true });
+  assert.equal(r.diferencia, 16);
+  assert.equal(C.saldoMon(r.S, hl), 1800);
+  const ing = r.S.txs.at(-1);
+  assert.equal(ing.kind, 'ingreso'); assert.equal(ing.montoMon, 16); assert.equal(ing.amount, Math.round(16 * 18.7));
+  // Sin cajitas en otra moneda y sin archivar con saldo.
+  assert.throws(() => C.agregarCajita(S, { name: 'BTC', accountId: hl }), /otra moneda/);
+  assert.throws(() => C.archivarCuenta(S, hl), /0 USD/);
+  // Sobrevive el respaldo y la fusión (el historial de tipo de cambio se junta por id).
+  const J = C.validarRespaldo(JSON.parse(JSON.stringify(r.S)));
+  assert.equal(C.saldoMon(J, hl), 1800);
+  const f = C.fusionar(S, C.fijarTipoCambio(S, 'USD', '2026-12-24', 18.9, 'bce'), C.fijarTipoCambio(S, 'USD', '2026-12-24', 18.9, 'bce'));
+  assert.ok(f.ok); assert.equal(f.S.tc.filter(x => x.fecha === '2026-12-24').length, 1);
+});
+
+test('pasar a USD una cuenta existente no mueve ningún peso', () => {
+  let S = base();
+  const deb = id(S, 'Débito');
+  S = C.agregarCuenta(S, { name: 'HL', type: 'inversion', fecha: '2026-12-01' });
+  const hl = id(S, 'HL');
+  S = C.agregar(S, { kind: 'transfer', from: deb, to: hl, amount: 37680, date: '2026-12-20' });
+  const t = S.txs.at(-1);
+  const antes = Object.fromEntries(S.accounts.map(a => [a.id, C.saldo(S, a.id)]));
+  assert.throws(() => C.pasarAMoneda(S, hl, 'USD', {}), /Falta cuánto fue en USD/);
+  const N = C.pasarAMoneda(S, hl, 'USD', { [t.id]: 1884 });
+  for (const a of N.accounts) assert.equal(C.saldo(N, a.id), antes[a.id]);
+  assert.equal(C.saldoMon(N, hl), 1884);
+  assert.equal(C.patrimonio(N), C.patrimonio(S));
+  assert.equal(C.fmtMon(C.saldoMon(N, hl), 'USD'), '18.84 USD');
+});

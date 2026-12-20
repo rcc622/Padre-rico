@@ -350,7 +350,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=86';
+import * as C from './core.js?v=87';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -474,7 +474,7 @@ function pintaSync() {
   history.replaceState(null, '', location.pathname);
 })();
 addEventListener('online', () => sincronizar());
-document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && sincronizar());
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && sincronizar().finally(tcDelDia));
 
 function intentar(fn, errEl) {
   try { fn(); return true; } catch (e) {
@@ -520,7 +520,12 @@ const cuentasActivas = (filtro = () => true) => S.accounts.filter(a => !a.archiv
 const GRUPOS_PAGO = [['Débito y efectivo', ['debito', 'efectivo']], ['Crédito', ['tdc', 'deuda']], ['Ahorro e inversión (no se usan para pagar)', ['ahorro', 'inversion']]];
 const opcPago = sel => GRUPOS_PAGO.map(([g, ts]) => { const o = opcCuentas(sel, a => ts.includes(a.type)); return o ? `<optgroup label="${g}">${o}</optgroup>` : ''; }).join('');
 const esAhorro = a => a?.type === 'ahorro' || a?.type === 'inversion';
-const opcCuentas = (sel, filtro) => cuentasActivas(filtro).map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)} · ${esc(C.ACC_TYPES[a.type])}</option>`).join('');
+// Cuentas en otra moneda: el saldo se ve en su moneda y, junto, cuánto vale en pesos.
+const ext = a => C.esExtranjera(a), monA = a => C.monedaDe(a);
+const saldoTxt = (a, hasta) => (ext(a) ? C.fmtMon(C.saldoMon(S, a.id, hasta), monA(a)) : $$(C.saldo(S, a.id, hasta)));
+const fuenteTC = x => ({ bce: 'Banco Central Europeo', manual: 'a mano', movimiento: 'de un movimiento' }[x.fuente]);
+const fTC = x => (x ? `TC ${x.tc.toFixed(2)} · ${fCorta(x.fecha)} · ${fuenteTC(x)}` : 'sin tipo de cambio');
+const opcCuentas = (sel, filtro) => cuentasActivas(filtro).map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)} · ${esc(C.ACC_TYPES[a.type])}${ext(a) ? ' · ' + monA(a) : ''}</option>`).join('');
 const opcCats = sel => Object.entries(C.GRUPOS).map(([g, gn]) => `<optgroup label="${gn}">${S.cats.filter(c => c.grupo === g).map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>`).join('') + '<option value="__nueva">+ Nueva categoría…</option>';
 // Campos para crear una categoría sin salir del formulario (aparecen al elegir "+ Nueva categoría…").
 const camposNuevaCat = () => `<div id="ncat" class="hide"><div class="grid2"><div><label for="ncn">Nombre de la categoría</label><input id="ncn" maxlength="40" placeholder="Ej. Mascotas"></div><div><label for="ncg">Grupo</label><select id="ncg">${Object.entries(C.GRUPOS).map(([g, n]) => `<option value="${g}">${n}</option>`).join('')}</select></div></div></div>`;
@@ -563,7 +568,7 @@ function verAvisos() {
       : `<p>La app revisa tus datos cada vez que cambian y no encontró problemas: ninguna cuenta de débito o cajita queda en negativo, no hay pagos programados duplicados ni movimientos ligados a cuentas eliminadas.</p>`}
     ${pc.length ? `<h3 style="margin-top:18px">Concilia con tu banco</h3>
       <p class="muted">Una vez por semana compara el saldo de la app con el de tu banco: así un cargo que se te pasó no se hace bola. Abre tu app del banco y escribe el saldo real.</p>
-      <div class="list">${pc.map(x => `<div class="row">${dos(esc(x.cuenta.name), $$(C.saldo(S, x.cuenta.id)), x.ultima ? `última vez el ${fCorta(x.ultima)}` : 'nunca conciliada')}<button type="button" class="small ghost" data-conc="${x.cuenta.id}" aria-label="Conciliar ${esc(x.cuenta.name)}">Conciliar</button></div>`).join('')}</div>`
+      <div class="list">${pc.map(x => `<div class="row">${dos(esc(x.cuenta.name), saldoTxt(x.cuenta), x.ultima ? `última vez el ${fCorta(x.ultima)}` : 'nunca conciliada')}<button type="button" class="small ghost" data-conc="${x.cuenta.id}" aria-label="Conciliar ${esc(x.cuenta.name)}">Conciliar</button></div>`).join('')}</div>`
       : avisos.length ? '' : `<p class="muted" style="margin-top:10px">${lu('check')} Tus cuentas de banco están conciliadas esta semana.</p>`}
     <div class="actions"><button type="button" class="${pc.length ? 'ghost' : ''}" data-cerrar>${pc.length ? 'Después' : 'Entendido'}</button></div>`);
   d.querySelectorAll('[data-conc]').forEach(b => b.addEventListener('click', () => formConciliar(acc(b.dataset.conc))));
@@ -621,7 +626,7 @@ function vArranque() {
   <div class="tiles">${PLANTILLAS.map(([n, t]) => `<button class="tile" data-a="nuevaCuenta" data-name="${esc(n)}" data-type="${t}">${lu(ICO_TIPO[t], 20)}<span><span class="sr">Agregar </span>${esc(n)}</span></button>`).join('')}
   <button class="tile" data-a="nuevaCuenta">${lu('plus', 20)}<span>Otra cuenta</span></button></div></div>
   ${S.accounts.length ? `<div class="card"><h3><span class="step">3</span>Revisa y empieza</h3><p class="muted">Toca una cuenta para corregir el saldo o eliminarla.</p>
-    <div class="list">${S.accounts.map(a => { const s = C.saldo(S, a.id); return `<button class="item" data-a="editarCuenta" data-id="${a.id}"><span class="em" aria-hidden="true">${lu(ICO_TIPO[a.type], 18)}</span><span class="info"><b><span class="sr">Editar </span>${esc(a.name)}</b><span class="muted">${esc(C.ACC_TYPES[a.type])}</span></span><span class="amt ${s < 0 ? 'neg' : ''}">${$$(s)}</span>${lu('chevron-right', 18)}</button>`; }).join('')}</div>
+    <div class="list">${S.accounts.map(a => { const s = C.saldo(S, a.id); return `<button class="item" data-a="editarCuenta" data-id="${a.id}"><span class="em" aria-hidden="true">${lu(ICO_TIPO[a.type], 18)}</span><span class="info"><b><span class="sr">Editar </span>${esc(a.name)}</b><span class="muted">${esc(C.ACC_TYPES[a.type])}</span></span><span class="amt ${s < 0 ? 'neg' : ''}">${saldoTxt(a)}</span>${lu('chevron-right', 18)}</button>`; }).join('')}</div>
     <div class="row total"><span>Patrimonio</span><b class="mid ${C.patrimonio(S) < 0 ? 'neg' : 'pos'}">${$$(C.patrimonio(S))}</b></div>
     <div class="actions"><button data-a="listo">Listo, empezar</button></div></div>` : ''}`;
 }
@@ -997,7 +1002,7 @@ function filaTx(t) {
   const lqFrom = C.LIQUIDAS.includes(acc(t.from)?.type), lqTo = C.LIQUIDAS.includes(acc(t.to)?.type);
   const signo = ['apertura', 'ajuste'].includes(t.kind) ? (acc(t.to ?? t.from)?.type === 'porCobrar' ? '' : t.to ? 'pos' : 'neg') : t.kind === 'ingreso' || t.kind === 'reembolso' || (lqTo && !lqFrom) ? 'pos' : t.kind === 'transfer' && !lqFrom ? '' : 'neg';
   return `<button class="tx" data-a="verTx" data-id="${esc(t.id)}"><span class="em" aria-hidden="true">${em}</span>
-    <span class="info"><b>${esc(titulo)}</b><span class="muted">${esc(ruta)}${c && t.kind !== 'gasto' ? ' · ' + esc(c.name) : ''}${t.parcial ? ' · parte' : ''}</span></span>
+    <span class="info"><b>${esc(titulo)}</b><span class="muted">${esc(ruta)}${c && t.kind !== 'gasto' ? ' · ' + esc(c.name) : ''}${t.parcial ? ' · parte' : ''}${t.montoMon ? ' · ' + C.fmtMon(t.montoMon, C.monedaTx(S, t) ?? 'USD') : ''}</span></span>
     <span class="amt ${signo}">${signo === 'pos' ? '+' : signo === 'neg' ? '−' : ''}${$$(t.amount)}</span></button>`;
 }
 
@@ -1085,6 +1090,7 @@ function formMov(tx = null, pre = {}) {
       + sel('c', 'Categoría', opcCats, v.cat)
       + `<label for="pc">Primer pago</label><input id="pc" type="date" value="${C.addDays(HOY(), 15)}">
          <label for="fq">Frecuencia</label><select id="fq"><option value="mensual">Mensual</option><option value="quincenal">Quincenal (15 y 30)</option></select>`;
+    if (['gasto', 'ingreso', 'transfer', 'reembolso'].includes(tipo)) h += `<div id="monw"></div>`;
     h += (tipo === 'msi' ? `<label for="f">Fecha de compra</label><input id="f" type="date" required value="${v.date}">` : fecha) + (tipo === 'gasto' ? '' : nota);
     $('#campos', d).innerHTML = h;
     const pintaCajitas = () => {
@@ -1116,7 +1122,38 @@ function formMov(tx = null, pre = {}) {
       $('#c', d).addEventListener('change', () => { tocada = true; $('#ncat', d).classList.toggle('hide', $('#c', d).value !== '__nueva'); if ($('#c', d).value === '__nueva') $('#ncn', d).focus(); });
       $('#n', d).addEventListener('input', () => { const c = C.categoriaPorConcepto(S, $('#n', d).value); if (c && !tocada) $('#c', d).value = c; });
     }
+    // Otra moneda: en un traspaso entre pesos y dólares se captura lo que sale y lo que llega (de ahí sale el tipo
+    // de cambio); en lo demás el monto va en la moneda de la cuenta y la app lo pasa a pesos con el tipo de cambio.
+    let prefMon = !!tx?.montoMon;
+    const monSel = () => { const fa = acc($('#fr', d)?.value), ta = acc($('#to', d)?.value), ex = [fa, ta].filter(a => a && ext(a)); return { fa, ta, mon: ex[0] ? monA(ex[0]) : null, cruza: tipo === 'transfer' && !!fa && !!ta && ex.length === 1 }; };
+    const tcTxt = () => {
+      const el = $('#mmtc', d); if (!el) return;
+      const { fa, mon, cruza } = monSel(), m = C.toCents($('#m', d).value || '0'), tc = C.tcEn(S, mon, $('#f', d)?.value || HOY());
+      if (cruza) {
+        const mm = C.toCents($('#mm', d)?.value || '0'), mx = ext(fa) ? mm : m, us = ext(fa) ? m : mm;
+        el.textContent = mx > 0 && us > 0 ? `Tipo de cambio de este movimiento: ${(mx / us).toFixed(2)} pesos por 1 ${mon}.` : tc ? `Último: ${fTC(tc)}.` : '';
+      } else el.textContent = !tc ? `Falta el tipo de cambio de ${mon}: ponlo en la tarjeta de la cuenta (Tipo de cambio).` : m > 0 ? `≈ ${$$(Math.round(m * tc.tc))} en pesos · ${fTC(tc)}` : fTC(tc);
+    };
+    const pintaMon = () => {
+      const w = $('#monw', d); if (!w) return;
+      const { fa, mon, cruza } = monSel(), lbl = $('label[for=m]', d);
+      if (!mon) { w.innerHTML = ''; lbl.textContent = 'Monto'; return; }
+      if (cruza) {
+        const sale = ext(fa) ? mon : 'MXN', llega = ext(fa) ? 'MXN' : mon;
+        lbl.textContent = `Sale (${sale})`;
+        if (!$('#mm', d)) { w.innerHTML = `<label for="mm"></label><input id="mm" inputmode="decimal" autocomplete="off" placeholder="0.00"><p class="muted" id="mmtc"></p>`; $('#mm', d).addEventListener('input', tcTxt); }
+        $('label[for=mm]', d).textContent = `Llega (${llega})`;
+        if (prefMon) { $('#m', d).value = ((ext(fa) ? v.montoMon : v.amount) / 100).toFixed(2); $('#mm', d).value = ((ext(fa) ? v.amount : v.montoMon) / 100).toFixed(2); }
+      } else {
+        lbl.textContent = `Monto (${mon})`;
+        w.innerHTML = `<p class="muted" id="mmtc"></p>`;
+        if (prefMon) $('#m', d).value = (v.montoMon / 100).toFixed(2);
+      }
+      prefMon = false; tcTxt();
+    };
     $('#fr', d)?.addEventListener('change', pintaCajitas); $('#to', d)?.addEventListener('change', pintaCajitas); pintaCajitas();
+    $('#fr', d)?.addEventListener('change', pintaMon); $('#to', d)?.addEventListener('change', pintaMon); pintaMon();
+    $('#m', d).addEventListener('input', tcTxt); $('#f', d)?.addEventListener('change', tcTxt);
     $('#m', d).focus();
   };
   d.querySelectorAll('[data-t]').forEach(b => b.addEventListener('click', () => {
@@ -1187,6 +1224,18 @@ function formMov(tx = null, pre = {}) {
         if (an) t.acciones = Number(an.replace(',', '.')); else if (tx) t.acciones = null;
       }
       if (tipo === 'reembolso') Object.assign(t, { to: val('to'), cat: val('c') });
+      const mon = C.monedaTx(B, t);
+      if (mon) {
+        if (tipo === 'transfer' && t.from && t.to && [acc(t.from), acc(t.to)].filter(ext).length === 1) {
+          const otro = C.toCents(val('mm'));
+          if (!(otro > 0)) throw new Error(`Escribe cuánto llegó en ${ext(acc(t.from)) ? 'pesos' : mon}.`);
+          if (ext(acc(t.from))) Object.assign(t, { montoMon: amount, amount: otro }); else t.montoMon = otro;
+        } else {
+          const tc = C.tcEn(B, mon, date)?.tc;
+          if (!tc) throw new Error(`Falta el tipo de cambio de ${mon}: ponlo en la tarjeta de la cuenta (Tipo de cambio).`);
+          Object.assign(t, { montoMon: amount, amount: Math.max(1, Math.round(amount * tc)) });
+        }
+      } else if (tx?.montoMon != null) t.montoMon = null;
       Object.keys(t).forEach(k => t[k] === undefined && delete t[k]);
       if (tx) set(C.editar(B, tx.id, { ...t, envFrom: t.envFrom ?? null, envTo: t.envTo ?? null }), 'Guardado');
       else {
@@ -1311,6 +1360,44 @@ function panelRinde(a) {
     <div class="rinde-g">${st('Ganado', `+${$$(r.ganado)}`, 'pos')}${r.tasa ? st('Al día', `≈ ${$$(r.diario)}`) + st('Al mes', `≈ ${$$(r.mensual)}`) : ''}</div>
     <p>${r.aportado != null ? `Sobre ${$$(r.aportado)} que pusiste · ${r.pct.toFixed(1)}% ganado` : 'Desde que la registraste en la app'}${r.retirado > 0 ? ` · En total has ganado ${$$(r.total)} y retiraste ${$$(r.retirado)}` : ''}${r.tasa ? '' : ` · <button class="lnk" data-a="editarCuenta" data-id="${a.id}">agrega la tasa</button> para ver cuánto ganas al día`}</p>
   </section>`;
+}
+// Cuenta en otra moneda: cuánto vale en pesos hoy, cuánto te costó y cuánto va por el tipo de cambio.
+function panelMoneda(a) {
+  const tc = C.tcEn(S, monA(a), HOY()), valor = C.valorMXN(S, a.id), costo = C.saldo(S, a.id), dif = valor - costo;
+  return `<div class="row"><span>En pesos hoy<br><span class="muted">${fTC(tc)}</span></span><b>${$$(valor)}</b></div>
+    <div class="row"><span>Te costó<br><span class="muted">lo que pagaste en pesos</span></span><span>${$$(costo)}</span></div>
+    ${dif ? `<div class="row"><span>Por el tipo de cambio<br><span class="muted">solo cambia tu patrimonio</span></span><b class="${dif > 0 ? 'pos' : 'neg'}">${$$(dif, { signo: true })}</b></div>` : ''}`;
+}
+function formTC(a) {
+  const mon = monA(a), l = C.tiposDeCambio(S, mon), u = C.tcEn(S, mon, HOY());
+  const d = abrir(`<form id="ftc" novalidate><h2 id="dlgTitle">Tipo de cambio ${mon}</h2>
+    <p>${u ? `Hoy uso <b>${u.tc.toFixed(2)}</b> pesos por 1 ${mon} (${fuenteTC(u)}, ${fCorta(u.fecha)}).` : `Aún no hay tipo de cambio de ${mon}.`}</p>
+    <p class="muted">Se actualiza solo cuando registras un movimiento entre pesos y ${mon}, y una vez al día con el del Banco Central Europeo. Si lo pones a mano, ese día gana el tuyo. Solo cambia tu patrimonio, nunca tus quincenas.</p>
+    <div class="grid2"><div><label for="tcv">Pesos por 1 ${mon}</label><input id="tcv" inputmode="decimal" required placeholder="18.50"></div><div><label for="tcf">Fecha</label><input id="tcf" type="date" value="${HOY()}"></div></div>
+    ${l.length ? `<p class="muted" style="margin:12px 0 2px">Últimos</p><div class="list">${l.slice(-5).reverse().map(x => `<div class="row"><span>${fCorta(x.fecha)} · ${fuenteTC(x)}</span><span>${x.tc.toFixed(2)}</span></div>`).join('')}</div>` : ''}
+    <p class="err" id="err" role="alert"></p>
+    <div class="actions"><button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Guardar</button></div></form>`);
+  $('#ftc', d).addEventListener('submit', e => {
+    e.preventDefault();
+    intentar(() => { const v = Number($('#tcv', d).value.replace(',', '.')); set(C.fijarTipoCambio(S, mon, $('#tcf', d).value, v), `Tipo de cambio ${v.toFixed(2)} guardado`); d.close(); }, $('#err', d));
+  });
+}
+// Tipo de cambio del día (Banco Central Europeo, vía Frankfurter). Solo si tienes cuentas en otra moneda;
+// a lo más cada 6 horas. Sin internet o si falla, se queda el último que haya.
+async function tcDelDia() {
+  const mons = [...new Set(cuentasActivas(C.esExtranjera).map(C.monedaDe))];
+  if (!mons.length || !navigator.onLine) return;
+  if (Date.now() - Number(localStorage.getItem('pr2_tc_try') || 0) < 6 * 3600e3) return;
+  localStorage.setItem('pr2_tc_try', String(Date.now()));
+  for (const mon of mons) {
+    try {
+      const r = await fetch(`https://api.frankfurter.dev/v1/latest?base=${mon}&symbols=MXN`, { cache: 'no-store' });
+      if (!r.ok) continue;
+      const j = await r.json(), tc = Number(j?.rates?.MXN), f = String(j?.date ?? '');
+      if (!(tc > 0 && tc < 1000) || !/^\d{4}-\d{2}-\d{2}$/.test(f) || f > HOY() || (S.tc ?? []).some(x => x.id === `${mon}@${f}@bce`)) continue;
+      set(C.fijarTipoCambio(S, mon, f, Math.round(tc * 10000) / 10000, 'bce'));
+    } catch { /* sin red: se queda el último */ }
+  }
 }
 function filasInversion(a, envs) {
   const libre = C.saldoLibre(S, a.id), dv = C.dividendos(S, a.id);
@@ -1528,10 +1615,10 @@ function vCuentas() {
       const rec = C.cerradoHasta(S, a.id);
       let sinProg = [];
       return `<div class="card">
-        <div class="row"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(C.ACC_TYPES[a.type])}${cobro ? '' : ` · ${rec ? `conciliada al ${fCorta(rec)}` : 'sin conciliar'}`}</span></div><b class="mid ${s < 0 ? 'neg' : ''}">${$$(s)}</b></div>
+        <div class="row"><div><h3>${esc(a.name)}</h3><span class="muted">${esc(C.ACC_TYPES[a.type])}${ext(a) ? ` · ${monA(a)}` : ''}${cobro ? '' : ` · ${rec ? `conciliada al ${fCorta(rec)}` : 'sin conciliar'}`}</span></div><b class="mid ${s < 0 && !ext(a) ? 'neg' : ''}">${saldoTxt(a)}</b></div>
         ${a.type === 'tdc' ? splitTDC(a, s) : ''}
-        ${a.type === 'ahorro' ? panelRinde(a) : ''}
-        ${a.type === 'inversion' ? filasInversion(a, envs) : ''}
+        ${a.type === 'ahorro' && !ext(a) ? panelRinde(a) : ''}
+        ${ext(a) ? panelMoneda(a) : a.type === 'inversion' ? filasInversion(a, envs) : ''}
         ${a.type !== 'inversion' && envs.length ? `<div class="row"><span class="muted">Libre</span><span>${$$(C.saldoLibre(S, a.id))}</span></div>` + envs.map(e => `<div class="row"><button class="fila" data-a="cajita" data-id="${e.id}" aria-label="${esc(e.name)}: mover dinero o editar">${dos(`${lu('coins')} ${esc(e.name)}`, $$(C.saldoCajita(S, e.id)), e.meta ? `meta ${$$(e.meta.monto)}${e.meta.fecha ? ` · ${fCorta(e.meta.fecha)}` : ''}${C.aporteSugerido(S, e, HOY()) ? ` · aparta ${$$(C.aporteSugerido(S, e, HOY()))} por ${nomP()}` : ' · lograda'}` : '')}${lu('chevron-right', 18)}</button></div>`).join('') : ''}
         ${(() => { sinProg = C.comprasSinProgramar(S, a.id, HOY()); return ''; })()}
         ${a.type === 'tdc' ? desgloseTDC(a, progs, sinProg) : `
@@ -1540,6 +1627,8 @@ function vCuentas() {
         ${cobro ? sinFechaCobro(a, s, progs) : ''}
         ${(() => { // Una acción principal por tarjeta; conciliar y editar quedan discretas.
           const q2 = `<button class="small quiet" data-a="conciliar" data-id="${a.id}" aria-label="Conciliar ${esc(a.name)}">Conciliar</button><button class="small quiet" data-a="editarCuenta" data-id="${a.id}" aria-label="Editar ${esc(a.name)}">Editar</button>`;
+          if (ext(a)) return `<div class="actions" style="margin-top:10px"><button class="small ghost" data-a="invDepositar" data-id="${a.id}" aria-label="Depositar a ${esc(a.name)}">${lu('plus')} Depositar</button><button class="small ghost" data-a="retirar" data-id="${a.id}" aria-label="Retirar de ${esc(a.name)}">${lu('minus')} Retirar</button></div>
+            <div class="actions acts2"><button class="small quiet" data-a="tipoCambio" data-id="${a.id}" aria-label="Tipo de cambio de ${esc(a.name)}">Tipo de cambio</button>${q2}</div>`;
           if (a.type === 'inversion') return `<div class="actions" style="margin-top:10px"><button class="small ghost" data-a="invDepositar" data-id="${a.id}">Depositar</button><button class="small ghost" data-a="invComprar" data-id="${a.id}">Comprar</button></div>
             <div class="actions acts2">${envs.length ? `<button class="small quiet" data-a="invValor" data-id="${a.id}">Actualizar valor</button>` : ''}${q2}</div>`;
           if (a.type === 'ahorro') return `<div class="actions" style="margin-top:10px"><button class="small ghost" data-a="abonar" data-id="${a.id}" aria-label="Abonar dinero a ${esc(a.name)}">${lu('plus')} Abonar</button><button class="small ghost" data-a="retirar" data-id="${a.id}" aria-label="Retirar dinero de ${esc(a.name)}">${lu('minus')} Retirar</button></div>
@@ -1591,7 +1680,7 @@ function resumenIA() {
   for (let q = C.periodoSig(C.periodo(hoy, cfg), cfg), i = 0; i < 8; q = C.periodoSig(q, cfg), i++) proximos.push({ inicio: q.start, fin: q.end });
   const datos = {
     hoy, periodoDePago: cfg, ahorroMetaPct: S.settings.savPct, topesPorPeriodo: { hormiga: p(S.settings.topes.hormiga), salidas: p(S.settings.topes.salida) },
-    cuentas: cuentasActivas().map(a => ({ nombre: a.name, tipo: C.ACC_TYPES[a.type], saldo: p(C.saldo(S, a.id)), ...(a.limit ? { limite: p(a.limit) } : {}) })),
+    cuentas: cuentasActivas().map(a => ({ nombre: a.name, tipo: C.ACC_TYPES[a.type], saldo: p(C.valorMXN(S, a.id)), ...(ext(a) ? { moneda: monA(a), saldoEnSuMoneda: C.saldoMon(S, a.id) / 100 } : {}), ...(a.limit ? { limite: p(a.limit) } : {}) })),
     cajitas: S.envelopes.filter(e => !e.archivada).map(e => ({ nombre: e.name, saldo: p(C.saldoCajita(S, e.id)) })),
     patrimonio: p(C.patrimonio(S)),
     programados: S.schedules.filter(s => !s.pausado).map(s => ({ nombre: s.name, tipo: s.kind, monto: p(s.amount), frecuencia: s.freq, dias: s.days, inicio: s.start, pagos: s.count, hacia: acc(s.to)?.name })),
@@ -1668,6 +1757,8 @@ function formCuenta(a = null, pre = {}) {
   const d = abrir(`<form id="fc" novalidate><h2 id="dlgTitle">${a ? 'Editar cuenta' : 'Nueva cuenta'}</h2>
     <label for="cn">Nombre</label><input id="cn" required value="${esc(v.name)}">
     <label for="ct">Tipo</label><select id="ct" ${a ? 'disabled' : ''}>${Object.entries(C.ACC_TYPES).map(([k, n]) => `<option value="${k}" ${k === v.type ? 'selected' : ''}>${n}</option>`).join('')}</select>
+    ${a ? (ext(a) ? `<p class="muted" style="margin-top:8px">Moneda: ${monA(a)}. El saldo inicial va en ${monA(a)}.</p>` : '') : `<div id="cmw"><label for="cmon">Moneda</label><select id="cmon">${Object.entries(C.MONEDAS).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
+      <div id="ctcw" class="hide"><label for="ctc">Tipo de cambio (pesos por 1 USD)</label><input id="ctc" inputmode="decimal" value="${C.tcEn(S, 'USD')?.tc.toFixed(2) ?? ''}" placeholder="18.50"><p class="muted">Con él la app sabe cuánto vale en pesos. Después se actualiza solo.</p></div></div>`}
     ${cerrada ? `<p class="muted" style="margin-top:8px">El saldo inicial ya no se puede cambiar porque la cuenta está conciliada. Corrige con Conciliar.</p>` : `<label for="cs" id="csl"></label><input id="cs" inputmode="decimal" placeholder="0.00" value="${siTxt}"><label for="cf">Fecha del saldo</label><input id="cf" type="date" value="${si?.fecha ?? ($('#fIni')?.value || S.settings.inicio || HOY())}">`}
     <div id="ctdc"><div class="grid2"><div><label for="cl">Límite</label><input id="cl" inputmode="decimal" value="${v.limit ? v.limit / 100 : ''}"></div><div><label for="cc">Día de corte</label><input id="cc" type="number" min="1" max="31" value="${v.corteDay ?? 30}"></div></div><label for="cd">Día límite de pago</label><input id="cd" type="number" min="1" max="31" value="${v.dueDay ?? 10}"></div>
     <label class="chk" id="crw"><input type="checkbox" id="crinde" ${v.rinde ? 'checked' : ''}><span>Genera intereses o rendimientos<br><small class="muted">Al conciliar, lo que crezca cuenta como ingreso pasivo</small></span></label>
@@ -1681,9 +1772,14 @@ function formCuenta(a = null, pre = {}) {
     $('#ctdc', d).classList.toggle('hide', t !== 'tdc');
     $('#crw', d).classList.toggle('hide', !['ahorro', 'inversion'].includes(t));
     $('#capw', d).classList.toggle('hide', t !== 'ahorro' || !$('#crinde', d).checked);
-    if ($('#csl', d)) $('#csl', d).textContent = C.esPasivo({ type: t }) ? (a ? 'Lo que debías en esa fecha' : 'Lo que debes hoy') : (a ? 'Saldo en esa fecha' : 'Saldo real hoy');
+    const okMon = ['debito', 'efectivo', 'ahorro', 'inversion'].includes(t);
+    $('#cmw', d)?.classList.toggle('hide', !okMon);
+    if ($('#cmon', d) && !okMon) $('#cmon', d).value = 'MXN';
+    const mon = a ? monA(a) : $('#cmon', d)?.value || 'MXN';
+    $('#ctcw', d)?.classList.toggle('hide', mon === 'MXN');
+    if ($('#csl', d)) $('#csl', d).textContent = (C.esPasivo({ type: t }) ? (a ? 'Lo que debías en esa fecha' : 'Lo que debes hoy') : (a ? 'Saldo en esa fecha' : 'Saldo real hoy')) + (mon !== 'MXN' ? ` (${mon})` : '');
   };
-  $('#ct', d).addEventListener('change', ajusta); $('#crinde', d).addEventListener('change', ajusta); ajusta();
+  $('#ct', d).addEventListener('change', ajusta); $('#crinde', d).addEventListener('change', ajusta); $('#cmon', d)?.addEventListener('change', ajusta); ajusta();
   $('#arch', d)?.addEventListener('click', () => intentar(() => { set(C.archivarCuenta(S, a.id), 'Cuenta archivada'); d.close(); }, $('#err', d)));
   $('#fc', d).addEventListener('submit', e => {
     e.preventDefault();
@@ -1703,7 +1799,9 @@ function formCuenta(a = null, pre = {}) {
         if (!cerrada && (natural !== (si?.monto ?? 0) || (si && fecha !== si.fecha))) N = C.editarSaldoInicial(N, a.id, natural, fecha);
         set(N, 'Cuenta actualizada'); return d.close();
       }
-      const N = C.agregarCuenta(S, { name: $('#cn', d).value, type: tipo, saldoInicial, fecha: $('#cf', d).value, ...extra });
+      const moneda = $('#cmon', d)?.value || 'MXN';
+      const mx = moneda !== 'MXN' ? { moneda, ...($('#ctc', d).value.trim() ? { tc: Number($('#ctc', d).value.replace(',', '.')) } : {}) } : {};
+      const N = C.agregarCuenta(S, { name: $('#cn', d).value, type: tipo, saldoInicial, fecha: $('#cf', d).value, ...extra, ...mx });
       set({ ...N, settings: { ...N.settings, inicio: N.settings.inicio ?? $('#cf', d).value } }, 'Cuenta agregada');
       d.close();
     }, $('#err', d));
@@ -1762,12 +1860,13 @@ function formProg(s = null, pre = {}) {
   });
 }
 function formConciliar(a) {
-  const calc = C.saldo(S, a.id, HOY());
+  const mon = monA(a), $m = c => C.fmtMon(c, mon);
+  const calc = C.saldoMon(S, a.id, HOY());
   const d = abrir(`<form id="fcc" novalidate><h2 id="dlgTitle">Conciliar ${esc(a.name)}</h2>
     <p>Abre la app de tu banco y escribe ${C.esPasivo(a) ? '<b>lo que debes</b>' : 'el <b>saldo real</b>'} a esta fecha.</p>
     <label for="rf">Fecha</label><input id="rf" type="date" value="${HOY()}">
-    <label for="rs">${C.esPasivo(a) ? 'Lo que debes según el banco' : 'Saldo real del banco'}</label><input id="rs" inputmode="decimal" required>
-    <p class="muted" id="rcalc">La app calcula: ${$$(C.esPasivo(a) ? -calc : calc)}</p>
+    <label for="rs">${C.esPasivo(a) ? 'Lo que debes según el banco' : 'Saldo real del banco'}${ext(a) ? ` (${mon})` : ''}</label><input id="rs" inputmode="decimal" required>
+    <p class="muted" id="rcalc">La app calcula: ${$m(C.esPasivo(a) ? -calc : calc)}</p>
     ${['ahorro', 'inversion'].includes(a.type) ? `<label class="chk"><input type="checkbox" id="rrend" ${a.rinde ? 'checked' : ''}><span>Si hay de más, son intereses o rendimientos<br><small class="muted">Se registra como ingreso pasivo (suma a tu puntaje), no como ajuste</small></span></label>` : ''}
     <label for="rn">Nota del ajuste</label><input id="rn" placeholder="Ej. intereses, cargo que no anoté">
     <p class="err" id="err" role="alert"></p>
@@ -1794,7 +1893,7 @@ function formConciliar(a) {
       set(C.deshacerConciliacion(S, a.id, { deposito: dep }), dep ? `Conciliación deshecha: depósito de ${$$(dep.monto)} registrado` : 'Conciliación deshecha');
     }, $('#uerr', d))) d.close();
   });
-  $('#rf', d).addEventListener('change', () => { const c = C.saldo(S, a.id, $('#rf', d).value); $('#rcalc', d).textContent = 'La app calcula: ' + $$(C.esPasivo(a) ? -c : c); });
+  $('#rf', d).addEventListener('change', () => { const c = C.saldoMon(S, a.id, $('#rf', d).value); $('#rcalc', d).textContent = 'La app calcula: ' + $m(C.esPasivo(a) ? -c : c); });
   $('#fcc', d).addEventListener('submit', e => {
     e.preventDefault();
     intentar(() => {
@@ -1803,7 +1902,7 @@ function formConciliar(a) {
       if (C.esPasivo(a)) real = -real;
       const rend = !!$('#rrend', d)?.checked;
       const r = C.conciliar(S, a.id, $('#rf', d).value, real, $('#rn', d).value.trim(), { rendimiento: rend });
-      set(r.S, rend && r.diferencia > 0 ? `Intereses de ${$$(r.diferencia)} registrados como ingreso pasivo` : r.diferencia ? `Ajuste de ${$$(r.diferencia, { signo: true })} registrado` : 'Cuadra exacto ✓');
+      set(r.S, rend && r.diferencia > 0 ? `Intereses de ${$m(r.diferencia)} registrados como ingreso pasivo` : r.diferencia ? `Ajuste de ${C.fmtMon(r.diferencia, mon, { signo: true })} registrado` : 'Cuadra exacto ✓');
       d.close();
     }, $('#err', d));
   });
@@ -1944,6 +2043,7 @@ const ACC = {
   nuevaCuenta: ({ name, type }) => formCuenta(null, { ...(name ? { name } : {}), ...(type ? { type } : {}) }),
   editarCuenta: ({ id }) => formCuenta(acc(id)),
   conciliar: ({ id }) => formConciliar(acc(id)),
+  tipoCambio: ({ id }) => formTC(acc(id)),
   nuevaCajita: ({ id }) => formCajita(null, id),
   retirar: ({ id }) => formMov(null, { kind: 'transfer', from: id, to: cuentasActivas(a => a.type === 'debito')[0]?.id, note: `Retiro de ${acc(id).name}` }),
   abonar: ({ id }) => formMov(null, { kind: 'transfer', from: cuentasActivas(a => a.type === 'debito')[0]?.id, to: id, note: `Abono a ${acc(id).name}` }),
@@ -2046,7 +2146,7 @@ const ACC = {
 };
 
 render();
-sincronizar();
+sincronizar().finally(tcDelDia);
 </script>
 </body>
 </html>

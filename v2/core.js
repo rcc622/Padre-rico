@@ -34,6 +34,12 @@ export function fmt(c, { signo = false } = {}) {
   const txt = abs.toLocaleString('es-MX', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 });
   return (c < 0 ? '−' : signo && c > 0 ? '+' : '') + '$' + txt;
 }
+// Monto en la moneda de una cuenta: pesos como siempre ($1,234.50); otra moneda con su código (18.84 USD).
+export function fmtMon(c, mon = 'MXN', { signo = false } = {}) {
+  if (!mon || mon === 'MXN') return fmt(c, { signo });
+  const abs = (Math.abs(c) / 100).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (c < 0 ? '−' : signo && c > 0 ? '+' : '') + abs + ' ' + mon;
+}
 const pad = n => String(n).padStart(2, '0');
 export const ymd = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
 export const lastDay = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -97,7 +103,7 @@ export function validarPeriodo(cfg) {
 // ---------- estado ----------
 export function nuevoEstado() {
   return {
-    v: 1, accounts: [], envelopes: [], txs: [], schedules: [], recons: [],
+    v: 1, accounts: [], envelopes: [], txs: [], schedules: [], recons: [], tc: [],
     cats: CATS_BASE.map(c => ({ ...c })),
     settings: { savPct: 10, periodo: { ...PERIODO_DEF }, topes: { hormiga: 70000, salida: 100000 }, topesPorQna: {}, ahorroCuenta: null, inicio: null },
     plan: null,
@@ -149,8 +155,79 @@ export function saldoLibre(S, accId, hasta) {
   return saldo(S, accId, hasta) - S.envelopes.filter(e => e.accountId === accId)
     .reduce((s, e) => s + saldoCajita(S, e.id, hasta), 0);
 }
+
+// ---------- cuentas en otra moneda ----------
+// Una cuenta puede llevar `moneda` (USD); sin moneda es MXN. Cada movimiento sigue guardando `amount` en PESOS
+// (así periodos, ahorro y reportes no cambian) y, si toca una cuenta en otra moneda, además `montoMon` en esa
+// moneda (centavos). El saldo de esa cuenta se cuenta con `montoMon`; en patrimonio vale saldo × tipo de cambio.
+export const MONEDAS = { MXN: 'Pesos (MXN)', USD: 'Dólares (USD)' };
+export const monedaDe = a => (a?.moneda && a.moneda !== 'MXN' ? a.moneda : 'MXN');
+export const esExtranjera = a => monedaDe(a) !== 'MXN';
+// Moneda extranjera de un movimiento (la de su cuenta que no es en pesos), o null si es todo en pesos.
+export function monedaTx(S, t) {
+  for (const id of [t.from, t.to]) { const a = id && cuenta(S, id); if (a && esExtranjera(a)) return monedaDe(a); }
+  return null;
+}
+// Tipos de cambio: S.tc = [{ id, mon, fecha, tc, fuente }] (tc = pesos por 1 unidad; fuente manual | bce) y,
+// además, el implícito de cada traspaso entre una cuenta en pesos y una en otra moneda (amount ÷ montoMon).
+// El mismo día gana: manual > bce > movimiento.
+const PRIO_TC = { movimiento: 0, bce: 1, manual: 2 };
+export function tiposDeCambio(S, mon) {
+  const guardados = (S.tc ?? []).filter(x => x.mon === mon && x.tc > 0 && isDate(x.fecha));
+  const implicitos = S.txs.filter(t => !t.hist && t.kind === 'transfer' && t.montoMon > 0 && t.from && t.to
+      && [cuenta(S, t.from), cuenta(S, t.to)].filter(esExtranjera).length === 1 && monedaTx(S, t) === mon)
+    .map(t => ({ fecha: t.date, tc: t.amount / t.montoMon, fuente: 'movimiento', txId: t.id }));
+  return [...guardados, ...implicitos].sort((a, b) => a.fecha.localeCompare(b.fecha) || PRIO_TC[a.fuente] - PRIO_TC[b.fuente]);
+}
+// El tipo de cambio vigente a una fecha: el último registrado hasta ese día (o el primero que haya).
+export function tcEn(S, mon, fecha = '9999-12-31') {
+  const l = tiposDeCambio(S, mon);
+  return l.filter(x => x.fecha <= fecha).at(-1) ?? l[0] ?? null;
+}
+export function fijarTipoCambio(S, mon, fecha, tc, fuente = 'manual') {
+  if (!MONEDAS[mon] || mon === 'MXN') throw new Error('Moneda inválida.');
+  if (!isDate(fecha)) throw new Error('Fecha inválida.');
+  if (!(Number.isFinite(tc) && tc > 0)) throw new Error('Tipo de cambio inválido.');
+  if (!['manual', 'bce'].includes(fuente)) throw new Error('Fuente inválida.');
+  const id = `${mon}@${fecha}@${fuente}`;
+  return { ...S, tc: [...(S.tc ?? []).filter(x => x.id !== id), { id, mon, fecha, tc, fuente }] };
+}
+// Saldo en la moneda de la cuenta (centavos de esa moneda). En pesos es el saldo de siempre.
+export function saldoMon(S, accId, hasta = '9999-12-31') {
+  if (!esExtranjera(cuenta(S, accId))) return saldo(S, accId, hasta);
+  let s = 0;
+  for (const t of S.txs) {
+    if (t.hist || t.date > hasta) continue;
+    if (t.to === accId) s += t.montoMon ?? 0;
+    if (t.from === accId) s -= t.montoMon ?? 0;
+  }
+  return s;
+}
+// Lo que vale una cuenta en pesos a una fecha: en otra moneda, su saldo × el tipo de cambio vigente.
+export function valorMXN(S, accId, hasta = '9999-12-31') {
+  const a = cuenta(S, accId);
+  if (!esExtranjera(a)) return saldo(S, accId, hasta);
+  const tc = tcEn(S, monedaDe(a), hasta);
+  return tc ? Math.round(saldoMon(S, accId, hasta) * tc.tc) : saldo(S, accId, hasta);
+}
+// Diferencia cambiaria: lo que vale hoy en pesos − lo que costó en pesos (solo cuentas en otra moneda).
+// Como la valuación de acciones (mv): mueve patrimonio, no el periodo.
+export function difCambiaria(S, hasta = '9999-12-31') {
+  return S.accounts.filter(esExtranjera).reduce((s, a) => s + valorMXN(S, a.id, hasta) - saldo(S, a.id, hasta), 0);
+}
+// Completa el monto que falte con el tipo de cambio de su fecha (programados y atajos que solo traen pesos).
+function completarMon(S, t) {
+  const mon = t.hist ? null : monedaTx(S, t);
+  if (!mon) return t;
+  const tc = tcEn(S, mon, t.date)?.tc;
+  if (!tc) return t;
+  if (!(t.montoMon > 0) && t.amount > 0) return { ...t, montoMon: Math.max(1, Math.round(t.amount / tc)) };
+  if (!(t.amount > 0) && t.montoMon > 0) return { ...t, amount: Math.max(1, Math.round(t.montoMon * tc)) };
+  return t;
+}
+
 export function patrimonio(S, hasta) {
-  return S.accounts.reduce((s, a) => s + saldo(S, a.id, hasta), 0);
+  return S.accounts.reduce((s, a) => s + valorMXN(S, a.id, hasta), 0);
 }
 
 // Meta de patrimonio: `settings.metaPatrimonio = { monto, fecha?, desde, nombre? }`. Solo se guarda la meta;
@@ -220,6 +297,11 @@ function erroresForma(S, t) {
   if (t.mv && t.kind !== 'ajuste') e.push('Solo un ajuste puede ser valuación de mercado.');
   if (t.envFrom && byId(S.envelopes, t.envFrom)?.accountId !== t.from) e.push('La cajita de origen no pertenece a esa cuenta.');
   if (t.envTo && byId(S.envelopes, t.envTo)?.accountId !== t.to) e.push('La cajita destino no pertenece a esa cuenta.');
+  const ext = [t.from, t.to].map(id => id && cuenta(S, id)).filter(a => a && esExtranjera(a));
+  if (ext.length) {
+    if (new Set(ext.map(monedaDe)).size > 1) e.push('No se puede mover entre dos monedas extranjeras distintas.');
+    if (!Number.isInteger(t.montoMon) || t.montoMon <= 0) e.push(`Falta el monto en ${monedaDe(ext[0])}.`);
+  } else if (t.montoMon != null) e.push('Solo un movimiento con una cuenta en otra moneda lleva monto en esa moneda.');
   return e;
 }
 
@@ -254,20 +336,22 @@ export function erroresSaldos(S) {
   const e = [];
   const txs = S.txs.filter(t => !t.hist).sort((a, b) => a.date.localeCompare(b.date));
   const acc = new Map(), env = new Map();
+  // Cuentas en otra moneda: se revisan en su moneda (en pesos puede quedar "negativo" por el tipo de cambio).
+  const monto = (t, id) => (esExtranjera(cuenta(S, id)) ? t.montoMon ?? 0 : t.amount);
   const fechas = [...new Set(txs.map(t => t.date))];
   let i = 0;
   for (const f of fechas) {
     for (; i < txs.length && txs[i].date === f; i++) {
       const t = txs[i];
-      if (t.to) acc.set(t.to, (acc.get(t.to) ?? 0) + t.amount);
-      if (t.from) acc.set(t.from, (acc.get(t.from) ?? 0) - t.amount);
+      if (t.to) acc.set(t.to, (acc.get(t.to) ?? 0) + monto(t, t.to));
+      if (t.from) acc.set(t.from, (acc.get(t.from) ?? 0) - monto(t, t.from));
       if (t.envTo) env.set(t.envTo, (env.get(t.envTo) ?? 0) + t.amount);
       if (t.envFrom) env.set(t.envFrom, (env.get(t.envFrom) ?? 0) - t.amount);
     }
     // Se revisa al cierre del día: dentro del mismo día el orden de captura no importa.
     for (const [id, s] of acc) {
       const a = cuenta(S, id);
-      if (s < 0 && a && !esPasivo(a)) e.push(`${a.name} quedaría en ${fmt(s)} el ${f}.`);
+      if (s < 0 && a && !esPasivo(a)) e.push(`${a.name} quedaría en ${fmtMon(s, monedaDe(a))} el ${f}.`);
     }
     for (const [id, s] of env) if (s < 0) e.push(`La cajita ${byId(S.envelopes, id)?.name} quedaría en ${fmt(s)} el ${f}.`);
     // Lo apartado en cajitas no puede ser más que el dinero que de verdad hay en la cuenta.
@@ -289,15 +373,15 @@ function commit(S, nuevo, tocados) {
   return nuevo;
 }
 export function agregar(S, t) {
-  const tx = marcarCierre(S, { id: uid(), ...t });
+  const tx = marcarCierre(S, completarMon(S, { id: uid(), ...t }));
   return commit(S, { ...S, txs: [...S.txs, tx] }, [tx]);
 }
 export function agregarVarios(S, lista) {
-  const txs = lista.map(t => marcarCierre(S, { id: uid(), ...t }));
+  const txs = lista.map(t => marcarCierre(S, completarMon(S, { id: uid(), ...t })));
   return commit(S, { ...S, txs: [...S.txs, ...txs] }, txs);
 }
 // Campos que mueven dinero. Si una edición no toca ninguno (solo categoría, concepto, etc.), se permite aunque la cuenta esté conciliada.
-const CAMPOS_DINERO = ['kind', 'amount', 'date', 'from', 'to', 'envFrom', 'envTo', 'acciones', 'schedRef', 'parcial', 'mv', 'liquida', 'hist'];
+const CAMPOS_DINERO = ['kind', 'amount', 'montoMon', 'date', 'from', 'to', 'envFrom', 'envTo', 'acciones', 'schedRef', 'parcial', 'mv', 'liquida', 'hist'];
 const nulo = v => (v === undefined || v === '' ? null : v);
 export const soloDescripcion = (viejo, nuevo) => CAMPOS_DINERO.every(k => nulo(viejo[k]) === nulo(nuevo[k]));
 export function editar(S, id, cambios) {
@@ -326,22 +410,54 @@ export function borrar(S, id) {
 }
 
 // ---------- cuentas y cajitas ----------
-export function agregarCuenta(S, { name, type, saldoInicial = 0, fecha, ...extra }) {
+// moneda (opcional, p. ej. 'USD'): el saldo inicial va en esa moneda y se pasa a pesos con `tc` (o el vigente).
+export function agregarCuenta(S, { name, type, saldoInicial = 0, fecha, moneda, tc, ...extra }) {
   if (!name?.trim()) throw new Error('Ponle nombre a la cuenta.');
   if (!ACC_TYPES[type]) throw new Error('Tipo de cuenta inválido.');
-  const a = { id: uid(), name: name.trim(), type, ...extra };
+  const ext = moneda && moneda !== 'MXN';
+  if (ext && !MONEDAS[moneda]) throw new Error('Moneda inválida.');
+  if (ext && !['debito', 'efectivo', 'ahorro', 'inversion'].includes(type)) throw new Error('Por ahora solo cuentas de débito, efectivo, ahorro o inversión pueden ir en otra moneda.');
+  const a = { id: uid(), name: name.trim(), type, ...extra, ...(ext ? { moneda } : {}) };
   let N = { ...S, accounts: [...S.accounts, a] };
+  if (ext && tc != null) N = fijarTipoCambio(N, moneda, fecha, tc);
   if (saldoInicial) {
     // En pasivos el saldo inicial es lo que debes: entra como negativo.
     const deuda = esPasivo(a) ? saldoInicial > 0 : saldoInicial < 0;
-    N = agregar(N, { kind: 'apertura', date: fecha, amount: Math.abs(saldoInicial), [deuda ? 'from' : 'to']: a.id, note: 'Saldo inicial' });
+    const t = { kind: 'apertura', date: fecha, amount: Math.abs(saldoInicial), [deuda ? 'from' : 'to']: a.id, note: 'Saldo inicial' };
+    if (ext) {
+      const r = tcEn(N, moneda, fecha)?.tc;
+      if (!r) throw new Error(`Pon el tipo de cambio de ${moneda} para calcular cuánto vale en pesos.`);
+      Object.assign(t, { montoMon: Math.abs(saldoInicial), amount: Math.max(1, Math.round(Math.abs(saldoInicial) * r)) });
+    }
+    N = agregar(N, t);
   }
+  return N;
+}
+// Pasa una cuenta existente a otra moneda: `montos` = { idMovimiento: centavos en esa moneda } para CADA movimiento
+// de la cuenta. Sus montos en pesos no cambian (así nada más se descuadra); solo se agrega cuánto fue en esa moneda.
+export function pasarAMoneda(S, accId, moneda, montos) {
+  const a = cuenta(S, accId);
+  if (!a) throw new Error('Cuenta no encontrada.');
+  if (!MONEDAS[moneda] || moneda === 'MXN') throw new Error('Moneda inválida.');
+  if (esExtranjera(a)) throw new Error('Esta cuenta ya está en otra moneda.');
+  if (!['debito', 'efectivo', 'ahorro', 'inversion'].includes(a.type)) throw new Error('Por ahora solo cuentas de débito, efectivo, ahorro o inversión pueden ir en otra moneda.');
+  if (S.envelopes.some(e => e.accountId === accId && !e.archivada)) throw new Error('Las cuentas en otra moneda todavía no llevan cajitas.');
+  const tocados = [];
+  const txs = S.txs.map(t => {
+    if (t.hist || (t.from !== accId && t.to !== accId)) return t;
+    if (!(Number.isInteger(montos?.[t.id]) && montos[t.id] > 0)) throw new Error(`Falta cuánto fue en ${moneda} el movimiento del ${t.date}.`);
+    const x = { ...t, montoMon: montos[t.id] }; tocados.push(x); return x;
+  });
+  const N = { ...S, accounts: S.accounts.map(x => (x.id === accId ? { ...x, moneda } : x)), txs };
+  const e = [...tocados.flatMap(t => erroresForma(N, t)), ...erroresSaldos(N)];
+  if (e.length) { const err = new Error(e[0]); err.errores = e; throw err; }
   return N;
 }
 export function agregarCajita(S, { name, accountId, meta = null }) {
   if (!name?.trim()) throw new Error('Ponle nombre a la cajita.');
   const a = cuenta(S, accountId);
   if (!a || esPasivo(a)) throw new Error('Una cajita vive dentro de una cuenta de débito, efectivo o ahorro.');
+  if (esExtranjera(a)) throw new Error('Las cuentas en otra moneda todavía no llevan cajitas.');
   return { ...S, envelopes: [...S.envelopes, { id: uid(), name: name.trim(), accountId, meta: validarMeta(meta) }] };
 }
 // meta de una cajita: { monto (centavos), fecha } — ambos opcionales.
@@ -374,7 +490,9 @@ export function borrarCajita(S, id) {
 const aperturaDe = (S, id) => S.txs.find(t => t.kind === 'apertura' && (t.to === id || t.from === id));
 export function saldoInicial(S, id) {
   const t = aperturaDe(S, id);
-  return t ? { monto: t.to === id ? t.amount : -t.amount, fecha: t.date } : null;
+  // En otra moneda, el saldo inicial se ve y se corrige en esa moneda.
+  const v = t && (esExtranjera(cuenta(S, id)) ? t.montoMon : t.amount);
+  return t ? { monto: t.to === id ? v : -v, fecha: t.date } : null;
 }
 // Corrige el saldo con el que arrancó una cuenta (mientras no esté conciliada).
 export function editarSaldoInicial(S, id, monto, fecha) {
@@ -383,6 +501,11 @@ export function editarSaldoInicial(S, id, monto, fecha) {
   if (!Number.isInteger(monto)) throw new Error('Saldo inválido.');
   const N = { ...S, txs: S.txs.filter(t => t !== vieja) };
   const nueva = monto ? [{ id: uid(), kind: 'apertura', date: fecha, amount: Math.abs(monto), [monto > 0 ? 'to' : 'from']: id, note: 'Saldo inicial' }] : [];
+  if (nueva.length && esExtranjera(a)) {
+    const r = tcEn(N, monedaDe(a), fecha)?.tc;
+    if (!r) throw new Error(`Pon el tipo de cambio de ${monedaDe(a)} primero.`);
+    Object.assign(nueva[0], { montoMon: Math.abs(monto), amount: Math.max(1, Math.round(Math.abs(monto) * r)) });
+  }
   const e = vieja ? erroresCierre(S, vieja) : [];
   if (e.length) throw new Error(e[0]);
   return commit(S, { ...N, txs: [...N.txs, ...nueva] }, nueva);
@@ -447,7 +570,8 @@ export function borrarCategoria(S, id) {
   return { ...S, cats: S.cats.filter(c => c.id !== id) };
 }
 export function archivarCuenta(S, id) {
-  if (saldo(S, id)) throw new Error('Solo puedes archivar una cuenta en $0.');
+  if (saldo(S, id) && !esExtranjera(cuenta(S, id))) throw new Error('Solo puedes archivar una cuenta en $0.');
+  if (esExtranjera(cuenta(S, id)) && saldoMon(S, id)) throw new Error(`Solo puedes archivar una cuenta en 0 ${monedaDe(cuenta(S, id))}.`);
   return { ...S, accounts: S.accounts.map(a => (a.id === id ? { ...a, archivada: true } : a)) };
 }
 
@@ -457,11 +581,16 @@ export function archivarCuenta(S, id) {
 export function conciliar(S, accId, fecha, saldoReal, nota = '', { rendimiento = false } = {}) {
   if (!Number.isInteger(saldoReal)) throw new Error('Saldo real inválido.');
   if (fecha <= cerradoHasta(S, accId)) throw new Error('Esa fecha ya está conciliada.');
-  const calc = saldo(S, accId, fecha);
+  // En otra moneda se concilia en esa moneda; el ajuste lleva su valor en pesos al tipo de cambio de ese día.
+  const mon = monedaDe(cuenta(S, accId)), ext = mon !== 'MXN';
+  const calc = saldoMon(S, accId, fecha);
   const dif = saldoReal - calc;
+  const tc = ext && dif ? tcEn(S, mon, fecha)?.tc : null;
+  if (ext && dif && !tc) throw new Error(`Pon el tipo de cambio de ${mon} para registrar la diferencia.`);
+  const montos = ext ? { montoMon: Math.abs(dif), amount: Math.max(1, Math.round(Math.abs(dif) * tc)) } : { amount: Math.abs(dif) };
   let N = S;
-  if (dif > 0 && rendimiento) N = agregar(N, { kind: 'ingreso', incomeType: 'pasivo', date: fecha, amount: dif, to: accId, note: nota || 'Intereses' });
-  else if (dif) N = agregar(N, { kind: 'ajuste', date: fecha, amount: Math.abs(dif), [dif > 0 ? 'to' : 'from']: accId, note: nota || 'Ajuste de conciliación' });
+  if (dif > 0 && rendimiento) N = agregar(N, { kind: 'ingreso', incomeType: 'pasivo', date: fecha, ...montos, to: accId, note: nota || 'Intereses' });
+  else if (dif) N = agregar(N, { kind: 'ajuste', date: fecha, ...montos, [dif > 0 ? 'to' : 'from']: accId, note: nota || 'Ajuste de conciliación' });
   // Lo de ese día en esta cuenta ya quedó dentro de esta conciliación: deja de ser "posterior al cierre".
   const fijar = t => { if (!(t.trasCierre && t.date === fecha && (t.from === accId || t.to === accId))) return t; const { trasCierre, ...x } = t; return x; };
   N = { ...N, txs: N.txs.map(fijar), recons: [...N.recons, { id: uid(), accountId: accId, date: fecha, saldo: saldoReal, calculado: calc, ajusteId: dif ? N.txs.at(-1).id : null }] };
@@ -518,7 +647,8 @@ export function deshacerConciliacion(S, accId, { deposito } = {}) {
   const u = ultimaConciliacion(S, accId);
   if (!u) throw new Error('Esta cuenta no está conciliada.');
   let N = { ...S, recons: S.recons.filter(r => r !== u.recon), txs: S.txs.filter(t => t !== u.ajuste) };
-  const nuevos = deposito ? [{ id: uid(), kind: 'transfer', from: deposito.from, to: accId, amount: deposito.monto, date: deposito.fecha, note: deposito.note || 'Depósito' }] : [];
+  const nuevos = deposito ? [{ id: uid(), kind: 'transfer', from: deposito.from, to: accId, amount: deposito.monto, date: deposito.fecha, note: deposito.note || 'Depósito',
+    ...(esExtranjera(cuenta(S, accId)) ? { montoMon: deposito.montoMon ?? u.ajuste?.montoMon } : {}) }] : [];
   N = { ...N, txs: [...N.txs, ...nuevos] };
   return commit(N, N, nuevos);
 }
@@ -1316,7 +1446,8 @@ export function proyeccionPatrimonio(S, hoyF = hoy(), meses = 12) {
   const cambioP = q => {
     const ruido = S.txs.filter(t => !t.hist && t.date >= q.start && t.date <= q.end && (t.mv || t.kind === 'apertura'))
       .reduce((v, t) => v + (t.to ? t.amount : 0) - (t.from ? t.amount : 0), 0);
-    return patrimonio(S, q.end) - patrimonio(S, addDays(q.start, -1)) - ruido;
+    const fx = difCambiaria(S, q.end) - difCambiaria(S, addDays(q.start, -1)); // el tipo de cambio no es ritmo de ahorro
+    return patrimonio(S, q.end) - patrimonio(S, addDays(q.start, -1)) - ruido - fx;
   };
   const periodos = [];
   for (let q = periodoAnt(periodo(hoyF, cfg), cfg); periodos.length < 6 && q.start >= inicio; q = periodoAnt(q, cfg)) periodos.unshift({ q, cambio: cambioP(q) });
@@ -1349,7 +1480,7 @@ export function proyeccionPatrimonio(S, hoyF = hoy(), meses = 12) {
 const canon = v => Array.isArray(v) ? v.map(canon)
   : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).filter(k => v[k] != null).sort().map(k => [k, canon(v[k])])) : v;
 export const mismo = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b));
-const COLECCIONES = ['accounts', 'envelopes', 'txs', 'schedules', 'recons', 'cats', 'horas'];
+const COLECCIONES = ['accounts', 'envelopes', 'txs', 'schedules', 'recons', 'cats', 'horas', 'tc'];
 export function fusionar(base, local, remoto) {
   const conflictos = [], out = { ...remoto };
   const uno = (b, l, r, que) => {

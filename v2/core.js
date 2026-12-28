@@ -874,9 +874,12 @@ export function comprasMeses(S, tdcId, hoyF = hoy()) {
   return { lista, total: lista.reduce((t, x) => t + x.restante, 0) };
 }
 // En qué corte cae una compra hecha el día `fecha` y cuándo se paga ese estado de cuenta (día límite).
-function corteDeCompra(tdc, fecha) {
+// `sig`: compra hecha el MISMO día del corte que el banco mandó al siguiente (algunos, como Mercado Pago,
+// lo deciden por la hora). Solo cambia algo si la compra es del día del corte.
+export const esDiaCorte = (tdc, fecha) => corteAnterior(tdc, addDays(fecha, 1)) === fecha;
+function corteDeCompra(tdc, fecha, sig = false) {
   let c = corteAnterior(tdc, addDays(fecha, 1));
-  if (c < fecha) c = sigCorte(tdc, c);
+  if (c < fecha || (sig && c === fecha)) c = sigCorte(tdc, c);
   const [y, m] = parts(c), [ny, nm] = m === 12 ? [y + 1, 1] : [y, m + 1], lim = tdc.dueDay ?? 10;
   return { corte: c, limite: ymd(ny, nm, Math.min(lim, lastDay(ny, nm))) };
 }
@@ -908,7 +911,7 @@ export function comprasSinProgramar(S, tdcId, hoyF = hoy()) {
   const desde = corteAnterior(tdc, corteAnterior(tdc, hoyF));
   const cubiertas = new Set(S.schedules.filter(p => p.to === tdcId && p.compraId).map(p => p.compraId));
   return S.txs.filter(t => t.kind === 'gasto' && t.from === tdcId && !t.hist && !t.progId && t.date > desde && !cubiertas.has(t.id))
-    .map(t => ({ tx: t, ...corteDeCompra(tdc, t.date) }))
+    .map(t => ({ tx: t, ...corteDeCompra(tdc, t.date, t.corteSig) }))
     .sort((a, b) => a.tx.date.localeCompare(b.tx.date));
 }
 // Programa el pago de una compra de tarjeta en un toque: pago único desde `from` el día límite de su estado de cuenta.
@@ -923,7 +926,9 @@ export function programarPagoCompra(S, gastoId, from, hoyF = hoy()) {
 export function estadoTDC(S, tdcId, fecha) {
   const tdc = cuenta(S, tdcId);
   const corte = corteAnterior(tdc, fecha);
-  const alCorte = Math.max(0, -saldo(S, tdcId, corte) - msiDiferido(S, tdcId, corte));
+  // Compras del día del corte que el banco mandó al siguiente (`corteSig`): no entran a este estado de cuenta.
+  const alSig = S.txs.filter(t => !t.hist && t.kind === 'gasto' && t.from === tdcId && t.corteSig && t.date === corte && !t.progId).reduce((s, t) => s + t.amount, 0);
+  const alCorte = Math.max(0, -saldo(S, tdcId, corte) - alSig - msiDiferido(S, tdcId, corte));
   const pagadoDesde = S.txs.filter(t => !t.hist && t.to === tdcId && t.date > corte && t.date <= fecha)
     .reduce((s, t) => s + t.amount, 0);
   const [y, m] = parts(corte);

@@ -1213,3 +1213,26 @@ test('pasar a USD una cuenta existente no mueve ningún peso', () => {
   assert.equal(C.patrimonio(N), C.patrimonio(S));
   assert.equal(C.fmtMon(C.saldoMon(N, hl), 'USD'), '18.84 USD');
 });
+
+test('corteSig: compra del día del corte que el banco mandó al siguiente', () => {
+  let S = C.nuevoEstado();
+  S = C.agregarCuenta(S, { name: 'Banco', type: 'debito', saldoInicial: 500000, fecha: '2026-12-01' });
+  S = C.agregarCuenta(S, { name: 'MP', type: 'tdc', saldoInicial: 0, fecha: '2026-12-01', corteDay: 21, dueDay: 4 });
+  const tdc = S.accounts[1].id;
+  assert.equal(C.esDiaCorte(S.accounts[1], '2026-12-21'), true);
+  assert.equal(C.esDiaCorte(S.accounts[1], '2026-12-20'), false);
+  S = C.agregar(S, { kind: 'gasto', from: tdc, cat: 'super', amount: 10000, date: '2026-12-20' });
+  S = C.agregar(S, { kind: 'gasto', from: tdc, cat: 'super', amount: 5000, date: '2026-12-21' });
+  const sin = C.estadoTDC(S, tdc, '2026-12-28');
+  assert.equal(sin.alCorte, 15000);
+  const id = S.txs.at(-1).id;
+  S = C.editar(S, id, { corteSig: true });
+  const con = C.estadoTDC(S, tdc, '2026-12-28');
+  assert.equal(con.alCorte, 10000);
+  assert.equal(con.proxCobro, 5000);
+  assert.equal(con.deudaHoy, 15000);
+  const x = C.comprasSinProgramar(S, tdc, '2026-12-28').find(c => c.tx.id === id);
+  assert.equal(x.limite, '2027-02-04');
+  // Al llegar el siguiente corte, sí cuenta.
+  assert.equal(C.estadoTDC(S, tdc, '2027-01-25').alCorte, 15000);
+});

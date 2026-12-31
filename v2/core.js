@@ -709,13 +709,21 @@ export function pendientes(S, desde, hasta) {
     porRef.set(t.schedRef, r);
   }
   return S.schedules.filter(s => !s.pausado).flatMap(s => ocurrencias(s, desde, hasta)
-    .filter(f => !porRef.get(refProg(s, f))?.cerrado)
+    .filter(f => !porRef.get(refProg(s, f))?.cerrado && !(s.omitidas ?? []).includes(f))
     .map(f => {
       const esperado = montoSugerido(S, s), recibido = porRef.get(refProg(s, f))?.parcial ?? 0;
       return { prog: s, fecha: f, ref: refProg(s, f), monto: Math.max(0, esperado - recibido), esperado, recibido };
     }))
     .filter(p => p.monto > 0)
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+// "Ya no toca": quita una ocurrencia de un programado sin registrar dinero (ya se pagó por otro lado o se
+// canceló ese mes). Solo guarda la fecha en `omitidas`; no toca saldos.
+export function omitirOcurrencia(S, progId, fecha) {
+  const s = byId(S.schedules, progId);
+  if (!s) throw new Error('Pago programado no encontrado.');
+  if (!ocurrencias(s, fecha, fecha).length) throw new Error('Ese pago no cae en esa fecha.');
+  return { ...S, schedules: S.schedules.map(x => (x.id === progId ? { ...x, omitidas: [...new Set([...(x.omitidas ?? []), fecha])].sort() } : x)) };
 }
 // "Ya es todo lo que me iba a llegar": cierra una ocurrencia que se recibió por partes aunque sume menos
 // de lo esperado. Solo cambia la marca `parcial` (no montos, fechas ni cuentas), así que no mueve saldos.

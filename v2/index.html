@@ -62,6 +62,7 @@ button.pill:active{transform:scale(.96)}
 .catf{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border)}.catf .info{flex:1;min-width:0}.catf .row{border:0;padding:0;min-height:0}.catf .row>span:last-child{white-space:nowrap}.catf .row .muted{display:inline;font-size:13px}.catf .bar{display:block;height:6px;margin:6px 0 0}.catf .em{color:var(--muted)}
 #fcat{margin:8px 0 2px}.catsel{margin-top:8px}.catsel .l2{align-items:center}.catsel .l2 button{flex:none;min-height:36px}
 .hx{margin-top:10px;font-size:14px;color:inherit;opacity:.92;display:flex;gap:6px;align-items:flex-start}.hx .ico{flex:none;margin-top:2px}
+.omit{font-size:14px;margin:6px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .hxmeta{font-size:14px;color:var(--txt2);margin:2px 0 8px;padding-bottom:8px;border-bottom:1px solid var(--line)}
 .gproy{width:100%;height:auto;display:block;margin:4px 0 2px}.gproy .gq{stroke:var(--line);stroke-width:1}.gproy .g0{stroke:var(--txt2);stroke-width:1}.gproy .gem{stroke:var(--txt2);stroke-width:1;stroke-dasharray:3 3}.gproy .gt{font:11px var(--sans);fill:var(--txt2)}
 .gley{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--txt2);margin:4px 0 10px}.gley span{display:inline-flex;align-items:center;gap:6px}.gley i{display:inline-block;width:18px;height:0;border-top:2px solid var(--c)}.gley i.dash{border-top-style:dashed}.gley i.dot{border-top-style:dotted;border-top-width:3px}
@@ -351,7 +352,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=88';
+import * as C from './core.js?v=89';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -1054,6 +1055,7 @@ function formMov(tx = null, pre = {}) {
     ${tx || pre.schedRef || pre.soloIngreso ? '' : `<div class="seg" role="group" aria-label="Tipo">${TIPOS.map(([k, n]) => `<button type="button" data-t="${k}" aria-pressed="${k === tipo}">${n}</button>`).join('')}</div>`}
     <div id="campos"></div>
     <p class="err" id="err" role="alert"></p>
+    ${pre.schedRef && !tx && !pre.parcial ? `<p class="muted omit">¿Este ya no toca (lo pagaste por otro lado o no se cobró)? <button type="button" class="small quiet" id="omit">Ya no toca</button></p>` : ''}
     <div class="actions">${tx && !tx.hist ? '<button type="button" class="danger" id="del">Borrar</button>' : ''}<button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">${tx ? 'Guardar' : 'Registrar'}</button></div>
   </form>`);
   const campos = () => {
@@ -1172,8 +1174,16 @@ function formMov(tx = null, pre = {}) {
     if (!confirm('¿Borrar este movimiento?')) return;
     if (intentar(() => set(C.borrar(S, tx.id), 'Movimiento borrado'), $('#err', d))) d.close();
   });
+  // Quitar esta ocurrencia del programado sin registrar dinero.
+  const omitir = () => {
+    const [pid, f] = pre.schedRef.split('@'), nom = S.schedules.find(x => x.id === pid)?.name ?? 'este pago';
+    if (!confirm(`¿Quitar «${nom}» del ${fCorta(f)}? No registra dinero; solo deja de salir en Pendiente.`)) return;
+    set(C.omitirOcurrencia(S, pid, f), 'Listo: ya no sale en Pendiente'); d.close();
+  };
+  $('#omit', d)?.addEventListener('click', omitir);
   $('#fm', d).addEventListener('submit', e => {
     e.preventDefault();
+    if (pre.schedRef && !tx && !pre.parcial && C.toCents($('#m', d)?.value || '0') === 0) return omitir();
     const val = id => $('#' + id, d)?.value || undefined;
     intentar(() => {
       if (tipo === 'he') { set(C.agregarHoras(S, leerHoras(d)), 'Horas agregadas a tu bitácora'); return d.close(); }

@@ -1236,3 +1236,17 @@ test('corteSig: compra del día del corte que el banco mandó al siguiente', () 
   // Al llegar el siguiente corte, sí cuenta.
   assert.equal(C.estadoTDC(S, tdc, '2027-01-25').alCorte, 15000);
 });
+
+test('omitirOcurrencia: un pago programado que ya no toca deja de estar pendiente', () => {
+  let S = C.nuevoEstado();
+  S = C.agregarCuenta(S, { name: 'Banco', type: 'debito', saldoInicial: 500000, fecha: '2026-12-01' });
+  const b = S.accounts[0].id;
+  S = C.agregarProgramado(S, { name: 'Luz', kind: 'gasto', cat: 'servicios', freq: 'mensual', days: [30], cada: 2, from: b, start: '2026-12-30', amount: 70000 });
+  const id = S.schedules[0].id;
+  assert.equal(C.pendientes(S, '2026-12-01', '2027-03-31').length, 2);
+  const N = C.omitirOcurrencia(S, id, '2026-12-30');
+  const ps = C.pendientes(N, '2026-12-01', '2027-03-31');
+  assert.deepEqual(ps.map(p => p.fecha), ['2027-02-28']);
+  assert.equal(C.saldo(N, b), C.saldo(S, b));
+  assert.throws(() => C.omitirOcurrencia(S, id, '2027-01-30'), /no cae/);
+});

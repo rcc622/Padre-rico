@@ -1271,3 +1271,17 @@ test('pagosCorteEn / pagarCorte: un renglón por tarjeta y nada queda doble', ()
   assert.equal(C.comprasMeses(N, t, hoy).lista[0].quedan, 11);
   assert.throws(() => C.pagarCorte(S, { ...g, resto: 9000000 }, { from: b, fecha: hoy }));
 });
+
+test('recientesPrimero: por fecha y luego por hora de registro', () => {
+  let S = C.nuevoEstado();
+  S = C.agregarCuenta(S, { name: 'Banco', type: 'debito', saldoInicial: 500000, fecha: '2026-12-01' });
+  const b = S.accounts[0].id, g = (note, date, extra = {}) => { S = C.agregar(S, { kind: 'gasto', cat: 'super', from: b, amount: 100, date, note, ...extra }); };
+  g('viejo1', '2026-12-31', { creado: undefined }); g('viejo2', '2026-12-31', { creado: undefined });
+  g('a', '2026-12-31', { creado: 1000 }); g('c', '2026-12-31', { creado: 3000 }); g('b', '2026-12-31', { creado: 2000 });
+  g('ayer', '2026-12-30');
+  assert.ok(S.txs.at(-1).creado > 1e12);
+  const orden = X => C.recientesPrimero(X).filter(t => t.kind === 'gasto').map(t => t.note);
+  assert.deepEqual(orden(S), ['c', 'b', 'a', 'viejo2', 'viejo1', 'ayer']);
+  S = C.editar(S, S.txs.find(t => t.note === 'a').id, { amount: 200 });
+  assert.deepEqual(orden(S), ['c', 'b', 'a', 'viejo2', 'viejo1', 'ayer']);
+});

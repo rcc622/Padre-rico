@@ -373,11 +373,11 @@ function commit(S, nuevo, tocados) {
   return nuevo;
 }
 export function agregar(S, t) {
-  const tx = marcarCierre(S, completarMon(S, { id: uid(), ...t }));
+  const tx = marcarCierre(S, completarMon(S, { id: uid(), creado: Date.now(), ...t }));
   return commit(S, { ...S, txs: [...S.txs, tx] }, [tx]);
 }
 export function agregarVarios(S, lista) {
-  const txs = lista.map(t => marcarCierre(S, completarMon(S, { id: uid(), ...t })));
+  const creado = Date.now(), txs = lista.map(t => marcarCierre(S, completarMon(S, { id: uid(), creado, ...t })));
   return commit(S, { ...S, txs: [...S.txs, ...txs] }, txs);
 }
 // Campos que mueven dinero. Si una edición no toca ninguno (solo categoría, concepto, etc.), se permite aunque la cuenta esté conciliada.
@@ -1517,6 +1517,13 @@ export function proyeccionPatrimonio(S, hoyF = hoy(), meses = 12) {
     largo: m ? { nombre: m.nombre, monto: m.monto, fecha: m.fecha, metaMes, esperadoHoy: m.esperado ?? null,
       real: realMes == null ? null : llegas(m.monto, realMes), plan: planMes == null ? null : llegas(m.monto, planMes) } : null,
   };
+}
+
+// Movimientos del más reciente al más antiguo: por fecha y, el mismo día, por hora de registro (`creado`, ms).
+// Los que no la tienen (anteriores a guardarla) van después, en el orden en que se agregaron a `S.txs`.
+export function recientesPrimero(S, lista = S.txs) {
+  const pos = new Map(S.txs.map((t, i) => [t.id, i]));
+  return [...lista].sort((a, b) => b.date.localeCompare(a.date) || (b.creado ?? 0) - (a.creado ?? 0) || (pos.get(b.id) ?? 0) - (pos.get(a.id) ?? 0));
 }
 
 // ---------- sincronización: juntar cambios de dos dispositivos ----------

@@ -1250,3 +1250,24 @@ test('omitirOcurrencia: un pago programado que ya no toca deja de estar pendient
   assert.equal(C.saldo(N, b), C.saldo(S, b));
   assert.throws(() => C.omitirOcurrencia(S, id, '2027-01-30'), /no cae/);
 });
+
+test('pagosCorteEn / pagarCorte: un renglón por tarjeta y nada queda doble', () => {
+  let S = C.nuevoEstado();
+  S = { ...S, settings: { ...S.settings, inicio: '2026-11-29', periodo: { dias: [15, 30] } } };
+  S = C.agregarCuenta(S, { name: 'Banco', type: 'debito', saldoInicial: 2000000, fecha: '2026-11-29' });
+  S = C.agregarCuenta(S, { name: 'MP', type: 'tdc', saldoInicial: 0, fecha: '2026-11-29', corteDay: 21, dueDay: 4 });
+  const [b, t] = S.accounts.map(a => a.id), hoy = '2026-12-31', q = C.periodo(hoy, S.settings.periodo);
+  S = C.agregar(S, { kind: 'gasto', from: t, cat: 'super', amount: 50000, date: '2026-12-10' });
+  S = C.compraTarjetaMeses(S, { tdc: t, total: 120000, cuotas: 12, from: b, cat: 'super', fecha: '2026-12-06', note: 'Tele' });
+  const [g, ...mas] = C.pagosCorteEn(S, q, hoy);
+  assert.equal(mas.length, 0);
+  assert.deepEqual([g.resto, g.progs.length, g.total, g.fecha, g.completo, g.estimado], [50000, 1, 60000, '2027-01-04', true, false]);
+  assert.equal(g.total, C.estadoTDC(S, t, hoy).paraNoIntereses);
+  const cierre = X => C.reporteQuincena(X, q).proyeccion - C.pagosTarjetaEn(X, q, hoy).reduce((x, p) => x + p.monto, 0);
+  const N = C.pagarCorte(S, g, { from: b, fecha: hoy });
+  assert.deepEqual(C.pagosCorteEn(N, q, hoy), []);
+  assert.equal(C.estadoTDC(N, t, hoy).paraNoIntereses, 0);
+  assert.equal(cierre(N), cierre(S));
+  assert.equal(C.comprasMeses(N, t, hoy).lista[0].quedan, 11);
+  assert.throws(() => C.pagarCorte(S, { ...g, resto: 9000000 }, { from: b, fecha: hoy }));
+});

@@ -996,6 +996,39 @@ export function pagosTarjetaEn(S, q, hoyF = hoy()) {
   return pagosTarjeta(S, hoyF).filter(p => (p.fecha >= q.start && p.fecha <= q.end) || (actual && p.fecha < q.start));
 }
 
+// Lo que toca pagar de cada tarjeta en el periodo `q`, UN renglón por estado de cuenta (día límite):
+// `resto` (compras de contado, de `pagosTarjetaEn`) + `progs` (cuotas y pagos ya programados hacia la tarjeta).
+// `total` = suma de los dos; `completo` = cubre todo ese corte (falso si una parte cae en otro periodo).
+// Solo agrupa lo que ya se restaba por separado: no cambia ningún total.
+export function pagosCorteEn(S, q, hoyF = hoy()) {
+  if (q.end < hoyF) return [];
+  const desde = periodo(hoyF, S.settings.periodo ?? PERIODO_DEF).start, restos = pagosTarjetaEn(S, q, hoyF), out = [];
+  for (const a of S.accounts.filter(x => !x.archivada && x.type === 'tdc')) {
+    const e = estadoTDC(S, a.id, hoyF), lims = [e.limite, e.proxLimite];
+    const mios = p => p.prog.to === a.id && LIQUIDAS.includes(cuenta(S, p.prog.from)?.type);
+    const limDe = f => lims.find(l => f <= l) ?? null;
+    const enQ = pendientes(S, q.start, q.end).filter(mios);
+    const claves = new Set([...restos.filter(r => r.cuenta === a.id).map(r => r.fecha), ...enQ.map(p => limDe(p.fecha))]);
+    for (const lim of claves) {
+      const progs = enQ.filter(p => limDe(p.fecha) === lim), resto = restos.find(r => r.cuenta === a.id && r.fecha === lim)?.monto ?? 0;
+      const fecha = lim ?? progs.at(-1).fecha;
+      const fuera = lim && pendientes(S, desde, lim).some(p => mios(p) && limDe(p.fecha) === lim && (p.fecha < q.start || p.fecha > q.end));
+      out.push({ cuenta: a.id, nombre: a.name, fecha, corte: lim === e.limite ? e.corte : lim ? e.proxCorte : null, estimado: lim !== e.limite,
+        resto, progs, total: resto + progs.reduce((t, p) => t + p.monto, 0), completo: !!lim && lim <= q.end && !fuera });
+    }
+  }
+  return out.sort((x, y) => x.fecha.localeCompare(y.fecha));
+}
+// Paga un renglón de `pagosCorteEn` completo: cada programado queda registrado con su `schedRef` (así no sigue
+// pendiente) y el resto como un abono. Atómico: si algo no pasa (saldo, cierre), no se registra nada.
+export function pagarCorte(S, g, { from, fecha }) {
+  const base = { kind: 'transfer', from, to: g.cuenta, date: fecha };
+  const lista = g.progs.map(p => ({ ...base, amount: p.monto, schedRef: p.ref, note: p.prog.name }));
+  if (g.resto > 0) lista.push({ ...base, amount: g.resto, note: `Pago ${g.nombre}` });
+  if (!lista.length) throw new Error('No hay nada que pagar de esa tarjeta.');
+  return agregarVarios(S, lista);
+}
+
 // ---------- reporte de quincena ----------
 // Tope del periodo. Con "acumular" activo, lo que sobró (o lo que te pasaste) en periodos anteriores
 // se suma (o resta) al tope de este, con límite de un tope completo hacia arriba o hacia abajo.

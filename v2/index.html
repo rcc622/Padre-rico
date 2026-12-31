@@ -352,7 +352,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=89';
+import * as C from './core.js?v=90';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -662,6 +662,9 @@ function vInicio(avisos) {
       <p style="margin-top:4px">${sem.total ? `${sem.lista.map(x => esc(x.prog.name)).join(' y ')} caen ${Math.max(...sem.lista.map(x => x.veces))} veces: <b>${$$(sem.total)}</b>. ` : ''}Reparte tus topes por semana${prox ? ' y ve apartando desde ya' : ''}.</p></div>`;
   };
   const tarjetasQ = C.pagosTarjetaEn(S, q, hoy), pagoTarjetas = tarjetasQ.reduce((t, p) => t + p.monto, 0);
+  // Pendiente: un renglón por tarjeta con el total del corte; sus cuotas y pagos programados van adentro.
+  const cortesQ = C.pagosCorteEn(S, q, hoy), refsTDC = new Set(cortesQ.flatMap(g => g.progs.map(p => p.ref)));
+  const progTDC = cortesQ.reduce((t, g) => t + g.total - g.resto, 0), pendSin = rFin.pendientes.filter(p => !refsTDC.has(p.ref));
   const porGastar = C.variableRestante(S, rFin, hoy).total; // lo que te queda de hormiga y salidas
   const proyeccion = rFin.proyeccion - pagoTarjetas - porGastar;
   // Págate primero que falta apartar (menos lo que ya está programado hacia ahorro o inversión, que ya resta arriba).
@@ -696,8 +699,8 @@ function vInicio(avisos) {
       const fila = (txt, v, signo) => (v ? `<div><dt>${txt}</dt><dd>${signo}${$$(v)}</dd></div>` : '');
       return `<dl class="calc">
         ${fila('Por recibir', rFin.pendEntra, '+')}
-        ${fila('Pagos pendientes', rFin.pendSale, '−')}
-        ${fila(`Tarjeta${tarjetasQ.length > 1 ? 's' : ''} por pagar`, pagoTarjetas, '−')}
+        ${fila('Pagos pendientes', rFin.pendSale - progTDC, '−')}
+        ${fila(`Tarjeta${cortesQ.length > 1 ? 's' : ''} por pagar`, pagoTarjetas + progTDC, '−')}
         ${fila('Te queda de hormiga y salidas', porGastar, '−')}
         <div class="tot ${proyeccion < 0 ? 'neg' : ''}"><dt>Cierre proyectado<span>al ${fCorta(q.end)} · sin tu Págate primero</span></dt><dd>${$$(proyeccion)}</dd></div>
         ${porApartar ? `<div><dt>Págate primero por apartar (${S.settings.savPct}%)</dt><dd>−${$$(porApartar)}</dd></div>
@@ -728,11 +731,11 @@ function vInicio(avisos) {
       <p class="muted" style="margin-top:8px">El porcentaje se cambia en Más → Periodo, topes y ahorro.</p></div>`;
   })() : ''}
   <h2>Pendiente ${esteP()}</h2>
-  <div class="card">${tarjetasQ.map(p => `<div class="row">${dos(`${lu('credit-card')} Pago ${esc(p.nombre)}`, $$(p.monto), `${p.fecha < hoy ? 'venció el' : 'antes del'} ${fFecha(p.fecha)} · ${p.estimado ? `estimado del corte del ${fCorta(p.corte)}` : 'para no pagar intereses'}${p.fecha < hoy ? ' <span class="pill bad">vencido</span>' : ''}`)}
-    <button class="small ghost" data-a="pagarTarjeta" data-id="${p.cuenta}" data-m="${p.monto}" aria-label="Pagar ${esc(p.nombre)}">Pagar</button></div>`).join('')}${rFin.pendientes.length ? rFin.pendientes.map(p => `
+  <div class="card">${cortesQ.map(g => `<div class="row"><button class="fila" data-a="verCorte" data-id="${g.cuenta}" data-f="${g.fecha}" aria-label="Ver qué incluye el pago de ${esc(g.nombre)}">${dos(`${lu('credit-card')} ${esc(g.nombre)}`, $$(g.total), `${g.fecha < hoy ? 'venció el' : 'antes del'} ${fFecha(g.fecha)} · ${txtCorte(g)}${g.fecha < hoy ? ' <span class="pill bad">vencido</span>' : ''}`)}</button>
+    <button class="small ghost" data-a="verCorte" data-id="${g.cuenta}" data-f="${g.fecha}" aria-label="Pagar ${esc(g.nombre)}">Pagar</button></div>`).join('')}${pendSin.length ? pendSin.map(p => `
     <div class="row ${p.prog.kind === 'ingreso' ? 'baja cobro' : teDeben(p) ? 'cobro' : ''}">${dos(esc(p.prog.name), p.prog.kind === 'ingreso' || teDeben(p) ? `<span class="pos">${$$(p.monto, { signo: true })}</span>` : $$(p.monto), `${fFecha(p.fecha)}${p.recibido ? ` · llevas ${$$(p.recibido)} de ${$$(p.esperado)}` : ''}${teDeben(p) ? ' <span class="pill ok">te deben</span>' : p.prog.kind === 'ingreso' ? ` <span class="pill ${p.fecha < hoy ? 'warn' : 'ok'}">${p.fecha < hoy ? 'por confirmar' : 'ingreso'}</span>` : p.fecha < hoy ? ' <span class="pill bad">vencido</span>' : ''}`)}
     <span class="end">${p.prog.kind === 'ingreso' ? `<button class="small quiet" data-a="registrarParte" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar una parte de ${esc(p.prog.name)}">Parte</button>` : ''}
-    <button class="small ghost" data-a="registrarProg" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar ${esc(p.prog.name)}">Registrar</button></span></div>`).join('') : tarjetasQ.length ? '' : `<p class="empty">${lu('check', 22)}<br>Nada pendiente ${esteP()}.</p>`}</div>
+    <button class="small ghost" data-a="registrarProg" data-id="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar ${esc(p.prog.name)}">Registrar</button></span></div>`).join('') : cortesQ.length ? '' : `<p class="empty">${lu('check', 22)}<br>Nada pendiente ${esteP()}.</p>`}</div>
   <h2>Horas extra</h2>
   <div class="card">${sig && sig.conAh < 0 ? `<p class="hxmeta">${tarifa > 0
     ? (horasNec ? `<b>${horasNec} h</b> antes del ${fCorta(q.end)} (se pagan el ${fCorta(sig.q.start)}) para cerrar el ${fCorta(sig.q.end)} en $0${sig.ahorro ? ' ahorrando' : ''}.${sig.ahorro && sig.horasSin !== horasNec ? ` Sin ahorrar: ${sig.horasSin} h.` : ''}${minSinCobrar ? ` Ya cuenta ${C.fmtHoras(minSinCobrar)} sin cobrar.` : ''}` : `Tus ${C.fmtHoras(minSinCobrar)} sin cobrar ya cubren el ${fCorta(sig.q.end)}.`)
@@ -763,6 +766,26 @@ function vInicio(avisos) {
 }
 // Salario + bono cobrados en el periodo y lo ya pasado de débito/efectivo a ahorro o inversión.
 // Pendiente que es un cobro: alguien te paga lo que te debe (sale de una cuenta "Alguien me debe").
+const txtCorte = g => (g.estimado ? (g.corte ? `estimado del corte del ${fCorta(g.corte)}` : 'pagos programados') : `${g.completo ? 'total' : 'parte'} del corte del ${fCorta(g.corte)}`);
+// Pago de una tarjeta: qué incluye el corte y pagarlo todo en un toque (cierra también sus cuotas programadas).
+function verCorte(id, f) {
+  const g = C.pagosCorteEn(S, qSel, HOY()).find(x => x.cuenta === id && x.fecha === f);
+  if (!g) return;
+  const d = abrir(`<form id="fco" novalidate><h2 id="dlgTitle">${esc(g.nombre)}</h2>
+    <p class="muted">Pagar antes del ${fFecha(g.fecha)} · ${txtCorte(g)}</p>
+    ${g.resto ? `<div class="row">${dos('Compras de contado', $$(g.resto), 'lo demás de este corte')}</div>` : ''}
+    ${g.progs.map(p => `<div class="row">${dos(esc(p.prog.name), $$(p.monto), p.prog.count > 1 ? 'mensualidad' : 'pago programado')}<button type="button" class="small quiet" data-uno="${p.prog.id}" data-f="${p.fecha}" aria-label="Registrar solo ${esc(p.prog.name)}">Solo este</button></div>`).join('')}
+    <div class="row total"><span><b>Total</b></span><b class="mid">${$$(g.total)}</b></div>
+    <label for="cof">Pagas desde</label><select id="cof">${opcCuentas(cuentaPago(id), a => C.LIQUIDAS.includes(a.type) && !ext(a))}</select>
+    <label for="cod">Fecha</label><input id="cod" type="date" required value="${HOY()}">
+    <p class="err" id="err" role="alert"></p>
+    <p class="muted" style="margin-top:8px">Págalo en la app de tu banco y luego regístralo aquí.</p>
+    <button type="button" class="small quiet" id="coo">Pagué otra cantidad</button>
+    <div class="actions"><button type="button" class="ghost" data-cerrar>Cancelar</button><button type="submit">Ya lo pagué</button></div></form>`);
+  d.querySelectorAll('[data-uno]').forEach(b => b.addEventListener('click', () => { d.close(); ACC.registrarProg({ id: b.dataset.uno, f: b.dataset.f }); }));
+  $('#coo', d).addEventListener('click', () => { d.close(); ACC.pagarTarjeta({ id, m: g.resto || g.total }); });
+  $('#fco', d).addEventListener('submit', e => { e.preventDefault(); intentar(() => { set(C.pagarCorte(S, g, { from: $('#cof', d).value, fecha: $('#cod', d).value }), `Pago de ${g.nombre} registrado`); d.close(); }, $('#err', d)); });
+}
 const teDeben = p => p.prog.kind === 'transfer' && S.accounts.find(a => a.id === p.prog.from)?.type === 'porCobrar';
 function baseAhorro(q) {
   const fin = HOY() < q.end ? HOY() : q.end;
@@ -2104,6 +2127,7 @@ const ACC = {
     if (confirm(`¿Borrar los ${n} gastos de historial importados de la v1? No afecta saldos ni tus movimientos reales.`)) set({ ...S, txs: S.txs.filter(t => !t.hist) }, 'Historial borrado');
   },
   verPuntaje: () => verPuntaje(),
+  verCorte: ({ id, f }) => verCorte(id, f),
   pagarTarjeta: ({ id, m }) => formMov(null, { kind: 'transfer', amount: Number(m), from: cuentasActivas(a => a.type === 'debito')[0]?.id, to: id, note: `Pago ${acc(id).name}` }),
   nuevoProg: () => formProg(),
   movDeuda: ({ id }) => movDeuda(acc(id)),

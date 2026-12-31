@@ -318,24 +318,35 @@ if ('serviceWorker' in navigator) {
     document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update().catch(() => {}));
   }).catch(() => {});
   // ¿Hay versión nueva publicada? Se pregunta directo a internet (sin cache) al abrir y al volver a la app.
-  // Si la hay, aviso con botón "Actualizar": hace lo mismo que la página de reparación (quita la copia vieja y
-  // recarga), sin tocar tus datos. Así no depende de que el service worker se actualice solo.
+  // Si la hay, aviso con botón "Actualizar": PRIMERO descarga completa la versión nueva y solo entonces cambia la
+  // copia guardada y recarga. Con mala señal no se queda atorada ni sin app: avisa y sigues con la que tienes.
   const vLocal = () => Number(document.querySelector('script[type=module]')?.textContent.match(/core\.js\?v=(\d+)/)?.[1] || 0);
+  const bajar = (f, ms = 45000) => { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); return fetch(f, { cache: 'reload', signal: c.signal }).then(async x => { if (!x.ok) throw new Error('HTTP ' + x.status); return new Response(await x.blob(), { headers: x.headers }); }).finally(() => clearTimeout(t)); };
   const actualizar = async () => {
+    const v = (await (await bajar('sw.js?c=' + Date.now())).text()).match(/const C = 'pr2-v(\d+)'/)?.[1];
+    const [pag, nuc] = await Promise.all([bajar('index.html?c=' + Date.now()), bajar('core.js?v=' + v + '&c=' + Date.now())]);
+    if (!v || !(await pag.clone().text()).includes('core.js?v=' + v)) throw new Error('La versión nueva aún se está publicando.');
     try {
-      for (const r of await navigator.serviceWorker.getRegistrations()) if (new URL(r.scope).pathname === new URL('./', location.href).pathname) await r.unregister();
-      if (window.caches) for (const k of await caches.keys()) if (k.startsWith('pr2-')) await caches.delete(k);
+      for (const k of await caches.keys()) if (k.startsWith('pr2-')) await caches.delete(k);
+      const c = await caches.open('pr2-v' + v);
+      await Promise.all([c.put('./', pag.clone()), c.put('./index.html', pag), c.put('./core.js', nuc)]);
+      navigator.serviceWorker.getRegistration().then(g => g?.update()).catch(() => {});
     } catch (e) {}
     location.replace(new URL('./?r=' + Date.now(), location.href));
   };
-  window.prActualizar = actualizar;
+  // Botón de actualizar: mientras descarga lo dice; si no se pudo, vuelve a quedar disponible con el motivo.
+  const conBoton = (btn, texto) => {
+    btn.disabled = true; btn.textContent = 'Descargando…';
+    return actualizar().catch(e => { btn.disabled = false; btn.textContent = texto; alert((/publicando/.test(e.message) ? e.message : 'No se pudo descargar: la conexión está muy lenta o no hay internet.') + ' Sigues con la versión que ya tienes; intenta de nuevo en un rato.'); });
+  };
+  window.prActualizar = conBoton;
   const revisar = () => fetch('sw.js?c=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '').then(t => {
     const v = Number(t.match(/const C = 'pr2-v(\d+)'/)?.[1] || 0);
     if (!v || v <= vLocal() || document.getElementById('nueva')) return;
     const b = document.createElement('div');
     b.id = 'nueva'; b.setAttribute('role', 'status');
     b.innerHTML = `<span>Hay una versión nueva de la app (v${v}).</span><button type="button">Actualizar</button>`;
-    b.querySelector('button').addEventListener('click', e => { e.target.disabled = true; e.target.textContent = 'Actualizando…'; actualizar(); });
+    b.querySelector('button').addEventListener('click', e => conBoton(e.target, 'Actualizar'));
     document.body.appendChild(b);
   }).catch(() => {});
   addEventListener('load', revisar);
@@ -352,7 +363,7 @@ if ('serviceWorker' in navigator) {
 <script type="module">
 // El ?v= debe ser el mismo número que el cache de sw.js: así index.html y core.js siempre son de la misma versión
 // (sin él, el navegador puede juntar un index nuevo con un core.js viejo que guardó hasta 10 minutos).
-import * as C from './core.js?v=91';
+import * as C from './core.js?v=92';
 
 // ---------- persistencia ----------
 // ponytail: localStorage basta para fase 1 (el respaldo pesa <1 MB); la fase 2 agrega Supabase.
@@ -2137,7 +2148,7 @@ const ACC = {
   },
   verMeses: ({ id }) => verMeses(acc(id)),
   nuevoPagoDeuda: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', to: id, from: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*TDC$/i, '') + ' · ' }),
-  forzarAct: (_, el) => { if (!window.prActualizar) return location.reload(); el.disabled = true; el.textContent = 'Actualizando…'; window.prActualizar(); },
+  forzarAct: (_, el) => { if (!window.prActualizar) return location.reload(); window.prActualizar(el, 'Actualizar la app'); },
   programarPrestamo: ({ id, m }) => { const t = S.txs.find(x => x.id === id); if (!t) return; formProg(null, { kind: 'transfer', freq: 'unico', from: t.to, to: t.from, amount: Number(m), start: HOY(), txRef: t.id, name: acc(t.to).name.replace(/\s*me debe$/i, '') + ' · ' + (t.note || 'Préstamo').replace(/^Préstamo · .*$/, 'Préstamo') }); },
   prestamo: ({ id }) => formMov(null, { kind: 'cobro', q: 'presto', from: id }),
   nuevoCobro: ({ id }) => formProg(null, { kind: 'transfer', freq: 'unico', from: id, to: cuentasActivas(a => a.type === 'debito')[0]?.id, name: acc(id).name.replace(/\s*me debe$/i, '') + ' · ' }),
